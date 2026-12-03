@@ -1,0 +1,18 @@
+#!/bin/bash
+
+# shellcheck source=/dev/null
+. ~/.local/bin/bar-colors.sh
+
+icon_update=$(printf '\U000f06b0')
+
+case $BLOCK_BUTTON in
+	1) setsid -f "$TERMINAL" -e navi-update ;;
+	2) notify-send "Navi update" "$(navi-update-check --summary)" ;;
+	3) notify-send -- "Navi updates" "- Shows when a Navi update is ready
+- Click to update
+- Middle click lists available updates" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+navi-update-check && bar_button "$icon_update"
+exit 0

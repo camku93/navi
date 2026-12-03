@@ -1,0 +1,669 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -u
+
+if [ -z "${NAVI_UPDATE_COPY:-}" ]; then
+	NAVI_UPDATE_COPY=$(mktemp) || exit 1
+	export NAVI_UPDATE_COPY
+	cp "$0" "$NAVI_UPDATE_COPY" && exec bash "$NAVI_UPDATE_COPY" "$@"
+fi
+
+CONF="$HOME/.config/navi"
+PENDING="$CONF/rebuild-pending"
+LAST="$CONF/last-update"
+LOGS="$HOME/.cache/navi-update"
+WORK=$(mktemp -d) || exit 1
+STAGE="$WORK/stage"
+trap 'rm -rf "$NAVI_UPDATE_COPY" "$WORK"' EXIT
+
+MODE=update
+YES=0
+KEEP_BACKUP=1
+UPD=() NEW=() DEL=() YOURS=() YOURS_DEL=() KEEP=() PROGS=() PKGS=() KEPT=() NOTES=()
+
+C_ACC='' C_DIM='' C_HINT='' C_SOFT='' C_OK='' C_BAD='' C_B='' C_OFF=''
+if [ -t 1 ]; then
+	# shellcheck source=/dev/null
+	[ -r "$CONF/theme/colors.sh" ] && . "$CONF/theme/colors.sh"
+	color() {
+		local c=$1
+		[[ $c =~ ^#[0-9a-fA-F]{6}$ ]] || c=$2
+		printf '\033[38;2;%d;%d;%dm' "0x${c:1:2}" "0x${c:3:2}" "0x${c:5:2}"
+	}
+	C_ACC=$(color "${navi_accent:-}" '#b8567f')
+	C_DIM=$(color "${navi_dim:-}" '#8b9ab8')
+	C_HINT=$(color "${navi_hint:-}" '#7a5261')
+	C_SOFT=$(color "${navi_soft:-}" '#d9b3c0')
+	C_OK=$(color "${navi_term2:-}" '#98971a')
+	C_BAD=$(color "${navi_warn:-}" '#cc3333')
+	C_B=$'\033[1m' C_OFF=$'\033[0m'
+fi
+
+say()   { printf '\n%s::%s %s%s%s\n' "$C_ACC$C_B" "$C_OFF" "$C_B" "$*" "$C_OFF"; }
+note()  { printf '  %s->%s %s\n' "$C_ACC" "$C_OFF" "$*"; }
+quiet() { printf '%s%s%s\n' "$C_DIM" "$*" "$C_OFF"; }
+good()  { printf '\n%s✓%s %s%s%s\n' "$C_OK$C_B" "$C_OFF" "$C_B" "$*" "$C_OFF"; }
+warn()  { printf '%s!!%s %s\n' "$C_BAD$C_B" "$C_OFF" "$*" >&2; }
+pause() { [ $YES -eq 0 ] && [ -t 0 ] && { printf '\n%sPress Enter to close.%s' "$C_DIM" "$C_OFF"; read -r _ </dev/tty; }; return 0; }
+die()   { printf '%s✗%s %s\n' "$C_BAD$C_B" "$C_OFF" "$*" >&2; pause; exit 1; }
+ask() {
+	printf '%s::%s %s%s%s ' "$C_ACC$C_B" "$C_OFF" "$C_B" "$1" "$C_OFF" >/dev/tty
+	read -r REPLY </dev/tty || REPLY=
+}
+
+STEP=0 STEPS=0 STEP_LABEL='' STEP_T=0
+step() {
+	STEP=$((STEP + 1)) STEP_LABEL=$1 STEP_T=$SECONDS
+	printf '%s(%d/%d)%s %s' "$C_DIM" "$STEP" "$STEPS" "$C_OFF" "$1"
+	[ "${2:-}" = loud ] || [ ! -t 1 ] && printf '\n'
+	return 0
+}
+step_done() {
+	local t=$((SECONDS - STEP_T)) mark
+	if [ "$1" = ok ]; then mark="$C_OK✓"; else mark="$C_BAD✗"; fi
+	[ $t -ge 2 ] && mark+=" ${t}s"
+	[ -t 1 ] && printf '\r\033[K'
+	printf '%s(%d/%d)%s %s  %s%s\n' "$C_DIM" "$STEP" "$STEPS" "$C_OFF" "$STEP_LABEL" "$mark" "$C_OFF"
+}
+
+need_root() {
+	local p
+	[ ${#PKGS[@]} -gt 0 ] || [ ${#PROGS[@]} -gt 0 ] && return 0
+	for p in "${UPD[@]}" "${NEW[@]}"; do case $(navi_dest "$p") in /etc/*) return 0 ;; esac; done
+	for p in "${DEL[@]}"; do case $(base_dest "$p") in /etc/*) return 0 ;; esac; done
+	return 1
+}
+show() { case $1 in "$HOME" | "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
+
+usage() {
+	cat <<EOF
+Usage: navi-update [-n] [-y]
+       navi-update --undo
+
+  -n, --dry-run   show what would change, then stop
+  -y, --yes       update without asking
+  --undo          put back the last update
+EOF
+}
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	-n | --dry-run) MODE=dry ;;
+	-y | --yes) YES=1 ;;
+	--undo) MODE=undo ;;
+	-h | --help) usage; exit 0 ;;
+	*) usage >&2; exit 1 ;;
+	esac
+	shift
+done
+
+has() {
+	local x=$1 i
+	shift
+	for i in "$@"; do [ "$i" = "$x" ] && return 0; done
+	return 1
+}
+
+add_prog() {
+	local d
+	case $1 in src/*) d=${1#src/}; d=${d%%/*} ;; *) return 0 ;; esac
+	has "$d" "${PROGS[@]}" || PROGS+=("$d")
+}
+
+themed() {
+	local nt="$STAGE/dotfiles/bin/navi-theme"
+	[ -x "$nt" ] || nt="$HOME/.local/bin/navi-theme"
+	if [ -x "$nt" ]; then "$nt" --filter "$1" 2>/dev/null; else cat; fi
+}
+
+base_dest() {
+	(
+		# shellcheck disable=SC1090
+		. <(git -C "$REPO" show "$BASE:lib/navi-files.sh" 2>/dev/null)
+		navi_dest "$1"
+	)
+}
+
+unchanged_by_you() {
+	git -C "$REPO" show "$BASE:$1" 2>/dev/null | themed "$2" | cmp -s - "$2"
+}
+
+plan_file() {
+	local path=$1 old=${2:-$1} dst new
+	dst=$(navi_dest "$path") || return 0
+	new="$STAGE/$path"
+	[ -f "$new" ] || return 0
+	if [ ! -e "$dst" ]; then
+		NEW+=("$path")
+	elif themed "$dst" < "$new" | cmp -s - "$dst"; then
+		[ -x "$new" ] && [ ! -x "$dst" ] && chmod +x "$dst"
+		return 0
+	elif unchanged_by_you "$old" "$dst"; then
+		UPD+=("$path")
+	else
+		YOURS+=("$path")
+		return 0
+	fi
+	add_prog "$path"
+}
+
+theme_name() {
+	sed -n "s/^name='\(.*\)'$/\1/p" "$1" 2>/dev/null | head -n 1
+}
+
+plan_remove() {
+	local path=$1 dst
+	dst=$(base_dest "$path") || return 0
+	[ -e "$dst" ] || return 0
+	case $path in
+	themes/*)
+		if [ ! -e "$HOME/.config/navi/themes/${path#themes/}" ]; then
+			KEEP+=("$path")
+			return 0
+		fi ;;
+	esac
+	if unchanged_by_you "$path" "$dst"; then
+		DEL+=("$path")
+		add_prog "$path"
+	else
+		YOURS_DEL+=("$path")
+	fi
+}
+
+clean_list() { sed 's/#.*//; s/[[:space:]]//g; /^$/d' | sort -u; }
+
+plan_packages() {
+	local p
+	git -C "$REPO" diff --quiet "$BASE" "$TARGET" -- packages.txt && return 0
+	while read -r p; do
+		[ -z "$(pacman -T "$p")" ] && continue
+		pacman -Si "$p" >/dev/null 2>&1 && PKGS+=("$p")
+	done < <(comm -13 <(git -C "$REPO" show "$BASE:packages.txt" 2>/dev/null | clean_list) \
+		<(clean_list < "$STAGE/packages.txt"))
+}
+
+plan() {
+	local st a b
+	while IFS=$'\t' read -r st a b; do
+		case $st in
+		A* | M* | T*) plan_file "$a" ;;
+		D*) plan_remove "$a" ;;
+		R*)
+			if [ "$(base_dest "$a")" = "$(navi_dest "$b")" ]; then
+				plan_file "$b" "$a"
+			else
+				plan_remove "$a"
+				plan_file "$b"
+			fi ;;
+		C*) plan_file "$b" ;;
+		esac
+	done < <(git -C "$REPO" diff --name-status -M "$BASE" "$TARGET")
+	plan_packages
+}
+
+version_name() {
+	local t
+	t=$(git -C "$REPO" tag --list 'v[0-9]*' --points-at "$1" --sort=-v:refname | head -n 1)
+	[ -n "$t" ] && { printf '%s' "$t"; return; }
+	git -C "$REPO" rev-parse --short "$1"
+}
+
+nothing_to_do() {
+	[ $((${#UPD[@]} + ${#NEW[@]} + ${#DEL[@]} + ${#KEEP[@]} + ${#YOURS[@]} + ${#YOURS_DEL[@]} + ${#PROGS[@]} + ${#PKGS[@]})) -eq 0 ]
+}
+
+row() {
+	printf '   %s%-9s%s %s' "$C_DIM" "$1" "$C_OFF" "$2"
+	[ -n "${3:-}" ] && printf ' %s%s%s' "$C_HINT" "$3" "$C_OFF"
+	printf '\n'
+}
+
+group() {
+	local label=$1 hint=$2 names=() i list
+	shift 2
+	for i in "$@"; do
+		case $i in src/*) continue ;; esac
+		names+=("${i##*/}")
+	done
+	[ ${#names[@]} -eq 0 ] && return 0
+	if [ ${#names[@]} -gt 5 ]; then
+		list="$(IFS=,; printf '%s' "${names[*]:0:4}" | sed 's/,/, /g') (+$((${#names[@]} - 4)) more)"
+	else
+		list=$(IFS=,; printf '%s' "${names[*]}" | sed 's/,/, /g')
+	fi
+	row "$label" "$list" "$hint"
+}
+
+summary() {
+	local n=0 line
+	git -C "$REPO" merge-base --is-ancestor "$BASE" "$TARGET" && n=$(git -C "$REPO" rev-list --count "$BASE..$TARGET")
+	printf '\n%s::%s %sNavi update%s %s%s%s → %s%s%s' "$C_ACC$C_B" "$C_OFF" "$C_B" "$C_OFF" \
+		"$C_HINT" "$(version_name "$BASE")" "$C_OFF" \
+		"$C_SOFT" "$(version_name "$TARGET")" "$C_OFF"
+	[ "$n" -gt 0 ] && printf '  %s· %d change%s%s' "$C_DIM" "$n" "$([ "$n" -eq 1 ] || printf s)" "$C_OFF"
+	printf '\n\n'
+	if [ "$n" -gt 0 ]; then
+		while IFS= read -r line; do
+			printf '   %s•%s %s\n' "$C_ACC" "$C_OFF" "$line"
+		done < <(git -C "$REPO" --no-pager log --format='%s' -n 8 "$BASE..$TARGET")
+		[ "$n" -gt 8 ] && printf '   %s… and %d more%s\n' "$C_DIM" $((n - 8)) "$C_OFF"
+		nothing_to_do || printf '\n'
+	fi
+	[ ${#PROGS[@]} -gt 0 ] && row Rebuild "$(IFS=,; printf '%s' "${PROGS[*]}" | sed 's/,/, /g')"
+	[ ${#PKGS[@]} -gt 0 ] && row Packages "${PKGS[*]}"
+	group Update '' "${UPD[@]}"
+	group New '' "${NEW[@]}"
+	group Remove '' "${DEL[@]}"
+	group Kept '(moved to ~/.config/navi/themes)' "${KEEP[@]}"
+	group Yours "(kept; Navi's copy saved as .navi-new)" "${YOURS[@]}"
+	group Yours '(Navi no longer uses it; kept)' "${YOURS_DEL[@]}"
+	return 0
+}
+
+details() {
+	local p paths=()
+	{
+		printf 'What this update changes\n'
+		for p in "${UPD[@]}"; do printf '  update  %s\n' "$(show "$(navi_dest "$p")")"; paths+=("$p"); done
+		for p in "${NEW[@]}"; do printf '  new     %s\n' "$(show "$(navi_dest "$p")")"; paths+=("$p"); done
+		for p in "${DEL[@]}"; do printf '  remove  %s\n' "$(show "$(base_dest "$p")")"; paths+=("$p"); done
+		for p in "${KEEP[@]}"; do printf '  kept    %s (moved to ~/.config/navi/themes/)\n' "$(show "$(base_dest "$p")")"; done
+		for p in "${YOURS[@]}"; do printf '  yours   %s (Navi'"'"'s version saved as .navi-new)\n' "$(show "$(navi_dest "$p")")"; done
+		for p in "${YOURS_DEL[@]}"; do printf '  yours   %s (Navi no longer uses it, kept)\n' "$(show "$(base_dest "$p")")"; done
+		printf '\n'
+		[ ${#paths[@]} -gt 0 ] && git -C "$REPO" diff --color=always "$BASE" "$TARGET" -- "${paths[@]}"
+	} | less -R
+}
+
+confirm() {
+	[ $YES -eq 1 ] && return 0
+	[ -t 0 ] || die "Run navi-update in a terminal, or use -y."
+	while :; do
+		ask "$1 [Y/n/d]"
+		case $REPLY in
+		[Nn]*) return 1 ;;
+		[Dd]*) "$2" ;;
+		*) return 0 ;;
+		esac
+	done
+}
+
+build_dir() {
+	local d=$1 b="$WORK/build/$1"
+	mkdir -p "$b"
+	[ -d "$HOME/.local/src/$d" ] && cp -a "$HOME/.local/src/$d/." "$b/"
+	printf '%s' "$b"
+}
+
+build() {
+	local d=$1 b=$2
+	mkdir -p "$LOGS"
+	if ! ( cd "$b" && make clean && make ) > "$LOGS/$d.log" 2>&1; then
+		step_done fail
+		note "$d didn't build. Output is in $(show "$LOGS/$d.log")"
+		return 1
+	fi
+}
+
+build_all() {
+	local d b p
+	for d in "${PROGS[@]}"; do
+		step "Building $d"
+		b=$(build_dir "$d")
+		for p in "${UPD[@]}" "${NEW[@]}"; do
+			case $p in src/"$d"/*) mkdir -p "$(dirname "$b/${p#src/"$d"/}")"; cp -p "$STAGE/$p" "$b/${p#src/"$d"/}" ;; esac
+		done
+		for p in "${DEL[@]}"; do
+			case $p in src/"$d"/*) rm -f "$b/${p#src/"$d"/}" ;; esac
+		done
+		build "$d" "$b" || return 1
+		step_done ok
+	done
+}
+
+install_all() {
+	local d ok=0
+	for d in "${PROGS[@]}"; do
+		if ( cd "$WORK/build/$d" && sudo make install >/dev/null ); then
+			done_pending "$d"
+			case $d in
+			dwm) NOTES+=("Log out and back in to use the rebuilt dwm.") ;;
+			dwmblocks) NOTES+=("Log out and back in to use the rebuilt status bar.") ;;
+			esac
+		else
+			NOTES+=("Installing $d failed. Run navi-update again to retry.")
+			ok=1
+		fi
+	done
+	return $ok
+}
+
+add_pending() {
+	local d
+	mkdir -p "$CONF"
+	for d in "$@"; do grep -qx "$d" "$PENDING" 2>/dev/null || printf '%s\n' "$d" >> "$PENDING"; done
+}
+
+done_pending() {
+	local rest
+	rest=$(grep -vx "$1" "$PENDING" 2>/dev/null)
+	if [ -n "$rest" ]; then printf '%s\n' "$rest" > "$PENDING"; else rm -f "$PENDING"; fi
+}
+
+pause_bar() {
+	if has dwm "${PROGS[@]}" && pgrep -x dwmblocks >/dev/null; then
+		pkill -x dwmblocks
+		NOTES+=("The status bar is paused until you log out and back in.")
+	fi
+}
+
+as_root_if_system() {
+	case $1 in /etc/*) sudo "${@:2}" ;; *) "${@:2}" ;; esac
+}
+
+save() {
+	local dst=$1 rel
+	case $dst in "$HOME"/*) rel=${dst#"$HOME"/} ;; *) rel=system$dst ;; esac
+	mkdir -p "$BACKUP/$(dirname "$rel")"
+	cp -a "$dst" "$BACKUP/$rel"
+	printf 'saved\t%s\t%s\n' "$dst" "$rel" >> "$BACKUP/manifest"
+}
+
+put() {
+	local new=$1 dst=$2
+	# shellcheck disable=SC2094
+	case $dst in
+	/etc/*) sudo install -Dm644 "$new" "$dst" ;;
+	*) mkdir -p "$(dirname "$dst")" && cp -p "$new" "$dst" && themed "$dst" < "$new" > "$dst" ;;
+	esac
+}
+
+apply() {
+	local p dst new
+	if [ $KEEP_BACKUP -eq 1 ]; then
+		BACKUP="$HOME/.navi-backup-$(date +%Y%m%d-%H%M%S)"
+		mkdir -p "$BACKUP"
+	else
+		BACKUP=$(mktemp -d)
+	fi
+	printf 'version\t%s\n' "$BASE" > "$BACKUP/manifest"
+	for p in "${PROGS[@]}"; do printf 'program\t%s\n' "$p" >> "$BACKUP/manifest"; done
+
+	for p in "${UPD[@]}"; do
+		dst=$(navi_dest "$p")
+		save "$dst"
+		put "$STAGE/$p" "$dst" || NOTES+=("Could not update $(show "$dst").")
+	done
+	for p in "${NEW[@]}"; do
+		dst=$(navi_dest "$p")
+		put "$STAGE/$p" "$dst" && printf 'added\t%s\n' "$dst" >> "$BACKUP/manifest"
+	done
+	for p in "${DEL[@]}"; do
+		dst=$(base_dest "$p")
+		save "$dst"
+		as_root_if_system "$dst" rm -f "$dst"
+	done
+	for p in "${KEEP[@]}"; do
+		dst=$(base_dest "$p")
+		new="$HOME/.config/navi/themes/${p#themes/}"
+		save "$dst"
+		mkdir -p "$(dirname "$new")"
+		mv "$dst" "$new" && printf 'added\t%s\n' "$new" >> "$BACKUP/manifest"
+		NOTES+=("Navi no longer includes $(theme_name "$new"). Your copy is in ~/.config/navi/themes/.")
+	done
+	for p in "${YOURS[@]}"; do
+		dst=$(navi_dest "$p")
+		case $dst in
+		/etc/*) NOTES+=("Kept your $(show "$dst"). Navi's version is $(show "$REPO/$p").") ;;
+		*)
+			cp -p "$STAGE/$p" "$dst.navi-new"
+			printf 'added\t%s\n' "$dst.navi-new" >> "$BACKUP/manifest"
+			KEPT+=("$(show "$dst").navi-new") ;;
+		esac
+	done
+	if [ $KEEP_BACKUP -eq 1 ]; then
+		printf '%s\n' "$BACKUP" > "$LAST"
+	else
+		rm -rf "$BACKUP" "$LAST"
+		BACKUP=
+	fi
+}
+
+finish() {
+	local cur nt="$HOME/.local/bin/navi-theme"
+	cur=$(cat "$CONF/theme/current" 2>/dev/null)
+	if [ -n "$cur" ] && [ -x "$nt" ] && has "themes/$cur" "${UPD[@]}" && [ ! -e "$HOME/.config/navi/themes/$cur" ]; then
+		"$nt" -r >/dev/null
+		NOTES+=("Your theme, $(theme_name "$(navi_dest "themes/$cur")"), changed in this update. The new colors are applied.")
+	elif [ -x "$nt" ]; then
+		"$nt" --login >/dev/null 2>&1
+	fi
+	type navi_add_path >/dev/null 2>&1 && navi_add_path
+}
+
+report() {
+	local p
+	good "$1"
+	for p in "${YOURS_DEL[@]}"; do
+		NOTES+=("Navi no longer uses $(show "$(base_dest "$p")"). You edited it, so it was kept.")
+	done
+	for p in "${NOTES[@]}"; do case $p in *"Log out"*|*"log out"*) note "$p" ;; esac; done
+	for p in "${NOTES[@]}"; do case $p in *"Log out"*|*"log out"*) ;; *) note "$p" ;; esac; done
+	for p in "${KEPT[@]}"; do note "Kept your edits; Navi's version is $p"; done
+	if [ -n "${BACKUP:-}" ] && [ -d "$BACKUP" ]; then
+		note "Old files saved in $(show "$BACKUP")"
+		note "Undo: navi-update --undo"
+	fi
+	return 0
+}
+
+undo() {
+	local m kind a b dst d bd restored=0
+	BACKUP=$(cat "$LAST" 2>/dev/null)
+	m="$BACKUP/manifest"
+	if [ -z "$BACKUP" ] || [ ! -f "$m" ]; then
+		die "There is no update to undo."
+	fi
+
+	while IFS=$'\t' read -r kind a _; do
+		[ "$kind" = program ] && PROGS+=("$a")
+	done < "$m"
+
+	say "Undo the last update"
+	row Backup "$(show "$BACKUP")"
+	[ ${#PROGS[@]} -gt 0 ] && row Rebuild "${PROGS[*]}"
+	printf '\n'
+	if [ $YES -eq 0 ]; then
+		[ -t 0 ] || die "Run navi-update in a terminal, or use -y."
+		ask 'Undo it? [Y/n]'
+		case $REPLY in [Nn]*) quiet 'Nothing was changed.'; pause; exit 0 ;; esac
+	fi
+
+	STEPS=$((${#PROGS[@]} + 1))
+	printf '\n'
+	sudo -v || die "Nothing was changed."
+	for d in "${PROGS[@]}"; do
+		step "Building $d"
+		bd=$(build_dir "$d")
+		while IFS=$'\t' read -r kind a b; do
+			case $a in "$HOME/.local/src/$d/"*) ;; *) continue ;; esac
+			case $kind in
+			saved) cp -p "$BACKUP/$b" "$bd/${a#"$HOME/.local/src/$d/"}" ;;
+			added) rm -f "$bd/${a#"$HOME/.local/src/$d/"}" ;;
+			esac
+		done < "$m"
+		build "$d" "$bd" || die "Nothing was changed."
+		step_done ok
+	done
+
+	sudo -n -v 2>/dev/null || sudo -v
+	step "Putting files back"
+	while IFS=$'\t' read -r kind a b; do
+		case $kind in
+		added) as_root_if_system "$a" rm -f "$a" ;;
+		saved)
+			as_root_if_system "$a" mkdir -p "$(dirname "$a")"
+			as_root_if_system "$a" cp -a "$BACKUP/$b" "$a" ;;
+		version) printf '%s\n' "$a" > "$CONF/version"; restored=1 ;;
+		esac
+	done < "$m"
+
+	add_pending "${PROGS[@]}"
+	pause_bar
+	if install_all; then step_done ok; else step_done fail; fi
+	rm -f "$LAST"
+	[ -x "$HOME/.local/bin/navi-theme" ] && "$HOME/.local/bin/navi-theme" --login >/dev/null
+	BACKUP=
+	[ $restored -eq 1 ] && NOTES+=("Running navi-update again will offer this update again.")
+	pkill -RTMIN+17 dwmblocks
+	report "The last update was put back"
+	pause
+}
+
+REPO=$(cat "$CONF/repo" 2>/dev/null)
+if [ -z "$REPO" ] || [ ! -d "$REPO/.git" ]; then
+	die "Can't find Navi's repository. Run Navi's installer from a clone of the repository first."
+fi
+
+if [ $MODE = undo ]; then
+	undo
+	exit 0
+fi
+
+if ! { git -C "$REPO" diff --quiet && git -C "$REPO" diff --cached --quiet; }; then
+	die "Navi's repository at $(show "$REPO") has uncommitted changes. Commit or remove them first."
+fi
+
+say "Checking for Navi updates..."
+git -C "$REPO" fetch --quiet --tags --force || die "Could not reach Navi's repository online."
+if ! UP=$(git -C "$REPO" rev-parse '@{u}' 2>/dev/null); then
+	BRANCH=$(git -C "$REPO" symbolic-ref --quiet --short HEAD) \
+		|| die "Navi's repository isn't on a branch. Run: cd $(show "$REPO") && git checkout main"
+	git -C "$REPO" rev-parse --verify --quiet "origin/$BRANCH" >/dev/null \
+		|| die "GitHub has no branch called $BRANCH for Navi."
+	git -C "$REPO" branch --quiet --set-upstream-to "origin/$BRANCH" \
+		|| die "Could not connect Navi's repository to GitHub."
+	UP=$(git -C "$REPO" rev-parse '@{u}')
+fi
+if [ "$(cat "$CONF/channel" 2>/dev/null)" != main ]; then
+	RELEASE=$(git -C "$REPO" tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+	[ -n "$RELEASE" ] && UP=$(git -C "$REPO" rev-parse "$RELEASE^{commit}")
+fi
+HEAD=$(git -C "$REPO" rev-parse HEAD)
+
+if git -C "$REPO" merge-base --is-ancestor "$HEAD" "$UP"; then
+	TARGET=$UP
+elif git -C "$REPO" merge-base --is-ancestor "$UP" "$HEAD"; then
+	TARGET=$HEAD
+else
+	die "Your copy of Navi and the one on GitHub have both changed. Sort that out with git first."
+fi
+
+BASE=$(cat "$CONF/version" 2>/dev/null)
+git -C "$REPO" cat-file -e "${BASE:-none}^{commit}" 2>/dev/null || BASE=$HEAD
+
+mkdir -p "$STAGE"
+git -C "$REPO" archive "$TARGET" | tar -x -C "$STAGE" || die "Could not read Navi's new version."
+# shellcheck source=/dev/null
+. "$STAGE/lib/navi-files.sh"
+
+if [ -f "$PENDING" ]; then
+	while read -r d; do [ -n "$d" ] && ! has "$d" "${PROGS[@]}" && PROGS+=("$d"); done < "$PENDING"
+fi
+
+if [ "$BASE" = "$TARGET" ]; then
+	if [ ${#PROGS[@]} -eq 0 ]; then
+		good "Navi is up to date."
+		pause
+		exit 0
+	fi
+	say "Navi is up to date, but an earlier update didn't finish installing"
+	row Rebuild "${PROGS[*]}"
+	printf '\n'
+	[ $MODE = dry ] && exit 0
+	if [ $YES -eq 0 ]; then
+		[ -t 0 ] || die "Run navi-update in a terminal, or use -y."
+		ask 'Build and install them now? [Y/n]'
+		case $REPLY in [Nn]*) pause; exit 0 ;; esac
+	fi
+	STEPS=$((${#PROGS[@]} + 1))
+	printf '\n'
+	sudo -v || die "Nothing was changed."
+	build_all || die "Nothing was changed."
+	sudo -n -v 2>/dev/null || sudo -v
+	step "Installing"
+	pause_bar
+	if install_all; then step_done ok; else step_done fail; fi
+	report "Done"
+	pause
+	exit 0
+fi
+
+plan
+summary
+
+if nothing_to_do; then
+	if [ $MODE != dry ]; then
+		[ "$TARGET" = "$HEAD" ] || git -C "$REPO" merge --ff-only --quiet "$TARGET" || die "Could not update Navi's repository."
+		printf '%s\n' "$TARGET" > "$CONF/version"
+		pkill -RTMIN+17 dwmblocks
+	fi
+	good "Navi is up to date. Your files already had these changes."
+	pause
+	exit 0
+fi
+
+if [ $MODE = dry ]; then
+	printf '\n'
+	quiet 'Nothing was changed.'
+	exit 0
+fi
+
+printf '\n'
+confirm 'Update?' details || { quiet 'Nothing was changed.'; pause; exit 0; }
+
+if [ $YES -eq 0 ] && [ $((${#UPD[@]} + ${#DEL[@]} + ${#KEEP[@]})) -gt 0 ]; then
+	ask 'Back up the files this replaces? [Y/n]'
+	case $REPLY in [Nn]*) KEEP_BACKUP=0 ;; esac
+fi
+
+STEPS=$(( (${#PKGS[@]} > 0) + ${#PROGS[@]} + 1 ))
+printf '\n'
+if need_root; then
+	sudo -v || die "Nothing was changed."
+fi
+
+if [ ${#PKGS[@]} -gt 0 ]; then
+	step "Installing ${PKGS[*]}" loud
+	noconfirm=()
+	[ $YES -eq 1 ] && noconfirm=(--noconfirm)
+	if sudo pacman -S --needed "${noconfirm[@]}" "${PKGS[@]}"; then
+		step_done ok
+	else
+		step_done fail
+		NOTES+=("Some new packages didn't install: ${PKGS[*]}")
+	fi
+fi
+
+build_all || die "Nothing was changed."
+
+[ "$TARGET" = "$HEAD" ] || git -C "$REPO" merge --ff-only --quiet "$TARGET" || die "Could not update Navi's repository. Nothing was changed."
+
+need_root && { sudo -n -v 2>/dev/null || sudo -v; }
+step "Updating files"
+add_pending "${PROGS[@]}"
+apply
+pause_bar
+fails=0
+install_all || fails=1
+finish
+if [ $fails -eq 0 ]; then step_done ok; else step_done fail; fi
+
+git -C "$REPO" diff --quiet "$BASE" "$TARGET" -- install.sh \
+	|| NOTES+=("The installer changed too. Anything it sets up outside your files (services, shell, packages) is only applied by running it again.")
+
+printf '%s\n' "$TARGET" > "$CONF/version"
+pkill -RTMIN+17 dwmblocks
+report "Navi is updated to $(version_name "$TARGET")"
+pause

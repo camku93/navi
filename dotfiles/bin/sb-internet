@@ -1,0 +1,33 @@
+#!/bin/bash
+
+case $BLOCK_BUTTON in
+	1) { "$TERMINAL" -e navi-colors nmtui; pkill -RTMIN+4 dwmblocks; } >/dev/null 2>&1 & ;;
+	2)
+		net=$(nmcli -t -f active,ssid,signal dev wifi 2>/dev/null | awk -F: '$1 == "yes" { print $2 " (" $3 "%)"; exit }')
+		[ -z "$net" ] && [ "$(cat /sys/class/net/e*/operstate 2>/dev/null)" = up ] && net="Wired"
+		notify-send "Internet" "${net:-Not connected}" ;;
+	3) notify-send -- "Network" "- Click to connect
+- Middle click shows the network and signal" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+. ~/.local/bin/bar-colors.sh
+
+eth_state="$(cat /sys/class/net/e*/operstate 2>/dev/null)"
+wifi_state="$(cat /sys/class/net/w*/operstate 2>/dev/null)"
+vpn="$(cat /sys/class/net/tun*/operstate 2>/dev/null)"
+
+if [ "$eth_state" = "up" ]; then
+	icon=$(printf '\U000f0200')
+	[ -n "$vpn" ] && icon="$icon$(printf '\U000f033e')"
+elif [ "$wifi_state" = "up" ]; then
+	q=$(awk 'NR > 2 { print int($3 * 100 / 70); exit }' /proc/net/wireless 2>/dev/null)
+	if [ -n "$vpn" ]; then icon=$(printf '\U000f16bf')
+	elif [ "${q:-100}" -lt 25 ]; then icon=$(printf '\U000f16b5')
+	else icon=$(printf '\U000f05a9')
+	fi
+else
+	icon=$(printf '\U000f05aa')
+fi
+
+bar_button "$icon"

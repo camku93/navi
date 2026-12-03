@@ -1,0 +1,53 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+state="$HOME/.config/navi/program-mode"
+conf="$HOME/.config/navi/xsettingsd.conf"
+light="$HOME/.local/share/navi/gtk/themes/Navi-light"
+
+mode() {
+	if [ "$(cat "$state" 2>/dev/null)" = light ]; then
+		echo light
+	else
+		echo dark
+	fi
+}
+
+light_theme() {
+	mkdir -p "$light/gtk-3.0" "$light/gtk-4.0"
+	for f in gtk.css gtk-dark.css; do
+		echo '@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");' > "$light/gtk-3.0/$f"
+		echo '@import url("resource:///org/gtk/libgtk/theme/Default/Default-light.css");' > "$light/gtk-4.0/$f"
+	done
+}
+
+settings() {
+	light_theme
+	if [ "$(mode)" = light ]; then
+		printf 'Net/ThemeName "Navi-light"\nNet/IconThemeName "breeze"\n'
+	else
+		printf 'Net/ThemeName "Adwaita-dark"\nNet/IconThemeName "breeze-dark"\n'
+	fi
+}
+
+if [ "${1:-}" = --settings ]; then
+	settings
+	exit 0
+fi
+
+mkdir -p "${state%/*}"
+if [ "$(mode)" = light ]; then
+	echo dark > "$state"
+	msg="Dark mode"
+else
+	echo light > "$state"
+	msg="Light mode"
+fi
+
+{
+	grep -v -e '^Net/ThemeName ' -e '^Net/IconThemeName ' "$conf" 2>/dev/null
+	settings
+} > "$conf.tmp" && mv "$conf.tmp" "$conf"
+pkill -HUP -x xsettingsd
+
+notify-send -h string:x-dunst-stack-tag:program-mode "Programs" "$msg"

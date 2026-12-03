@@ -1,0 +1,14 @@
+#!/bin/sh
+
+. ~/.local/bin/bar-colors.sh
+
+case $BLOCK_BUTTON in
+	1) setsid -f "$TERMINAL" -e navi-colors htop ;;
+	3) notify-send -- "CPU load" "- Shows the 1-minute load average
+- Click to open htop" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+load="$(cut -d' ' -f1 /proc/loadavg)"
+
+bar_block "$(printf '\363\260\230\232')" "$load"

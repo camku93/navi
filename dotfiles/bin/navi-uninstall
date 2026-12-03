@@ -1,0 +1,135 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -u
+
+if [ -z "${NAVI_UNINSTALL_COPY:-}" ]; then
+	NAVI_UNINSTALL_COPY=$(mktemp) || exit 1
+	export NAVI_UNINSTALL_COPY
+	cp "$0" "$NAVI_UNINSTALL_COPY" && exec bash "$NAVI_UNINSTALL_COPY" "$@"
+fi
+trap 'rm -f "$NAVI_UNINSTALL_COPY"' EXIT
+
+CONF="$HOME/.config/navi"
+OUT="$HOME/.navi-uninstalled-$(date +%Y%m%d-%H%M%S)"
+
+C_ACC='' C_DIM='' C_OK='' C_BAD='' C_B='' C_OFF=''
+if [ -t 1 ]; then
+	# shellcheck source=/dev/null
+	[ -r "$CONF/theme/colors.sh" ] && . "$CONF/theme/colors.sh"
+	color() {
+		local c=$1
+		[[ $c =~ ^#[0-9a-fA-F]{6}$ ]] || c=$2
+		printf '\033[38;2;%d;%d;%dm' "0x${c:1:2}" "0x${c:3:2}" "0x${c:5:2}"
+	}
+	C_ACC=$(color "${navi_accent:-}" '#b8567f')
+	C_DIM=$(color "${navi_dim:-}" '#8b9ab8')
+	C_OK=$(color "${navi_term2:-}" '#98971a')
+	C_BAD=$(color "${navi_warn:-}" '#cc3333')
+	C_B=$'\033[1m' C_OFF=$'\033[0m'
+fi
+
+say()   { printf '\n%s::%s %s%s%s\n' "$C_ACC$C_B" "$C_OFF" "$C_B" "$*" "$C_OFF"; }
+note()  { printf '  %s->%s %s\n' "$C_ACC" "$C_OFF" "$*"; }
+quiet() { printf '%s%s%s\n' "$C_DIM" "$*" "$C_OFF"; }
+pause() { [ -t 0 ] && { printf '\n%sPress Enter to close.%s' "$C_DIM" "$C_OFF"; read -r _ </dev/tty; }; return 0; }
+die()   { printf '%s✗%s %s\n' "$C_BAD$C_B" "$C_OFF" "$*" >&2; pause; exit 1; }
+
+STEP=0 STEPS=4
+step() {
+	STEP=$((STEP + 1))
+	printf '%s(%d/%d)%s %s\n' "$C_DIM" "$STEP" "$STEPS" "$C_OFF" "$1"
+}
+
+REPO=$(cat "$CONF/repo" 2>/dev/null)
+[ -n "$REPO" ] && [ -f "$REPO/lib/navi-files.sh" ] \
+	|| die "Can't find Navi's repository, so the list of Navi's files is unknown."
+# shellcheck source=/dev/null
+. "$REPO/lib/navi-files.sh"
+[ -t 0 ] || die "Run navi-uninstall in a terminal."
+
+say "Uninstall Navi"
+note "Puts back the configs you had before Navi"
+note "Moves Navi's own files to $(printf '%s' "$OUT" | sed "s|^$HOME|~|")"
+note "Removes the Navi login session and Navi's dwm, st, dwmblocks and slock"
+note "Leaves installed packages, services, $(printf '%s' "$REPO" | sed "s|^$HOME|~|") and your backups alone"
+printf '\n%s::%s %sUninstall Navi? [y/N]%s ' "$C_ACC$C_B" "$C_OFF" "$C_B" "$C_OFF"
+read -r reply </dev/tty || reply=
+case $reply in [Yy]*) ;; *) quiet 'Nothing was changed.'; pause; exit 0 ;; esac
+
+printf '\n'
+sudo -v || die "Nothing was changed."
+mkdir -p "$OUT"
+
+BACKUPS=()
+while IFS= read -r b; do
+	[ -f "$b/manifest" ] || BACKUPS+=("$b")
+done < <(find "$HOME" -maxdepth 1 -type d -name '.navi-backup-*' | sort)
+
+original() {
+	local b
+	for b in "${BACKUPS[@]}"; do
+		[ -e "$b/$1" ] && { printf '%s' "$b/$1"; return 0; }
+	done
+	return 1
+}
+
+stash() {
+	local rel=${1#"$HOME"/}
+	[ -e "$1" ] || [ -L "$1" ] || return 0
+	mkdir -p "$OUT/$(dirname "$rel")"
+	mv "$1" "$OUT/$rel"
+}
+
+restored=0
+step "Putting your old configs back"
+while IFS= read -r -d '' f; do
+	f=${f#"$REPO"/}
+	dst=$(navi_dest "$f") || continue
+	case $dst in "$HOME"/*) ;; *) continue ;; esac
+	stash "$dst"
+	stash "$dst.navi-new"
+	case $(dirname "$dst") in "$HOME"/*/*) rmdir "$(dirname "$dst")" 2>/dev/null ;; esac
+	if o=$(original "${dst#"$HOME"/}"); then
+		mkdir -p "$(dirname "$dst")"
+		cp -a "$o" "$dst" && restored=$((restored + 1))
+	fi
+done < <(find "$REPO/dotfiles" "$REPO/docs" "$REPO/wallpapers" "$REPO/themes" -type f -print0)
+lfd="$HOME/.local/share/applications/lf.desktop"
+grep -qs '^NotShowIn=navi;' "$lfd" && stash "$lfd"
+
+step "Removing dwm, st, dwmblocks and slock"
+for d in dwm dwmblocks st slock; do
+	src="$HOME/.local/src/$d"
+	[ -d "$src" ] || continue
+	( cd "$src" && sudo make uninstall ) >/dev/null 2>&1
+	stash "$src"
+	if o=$(original "src/$d"); then
+		cp -a "$o" "$src"
+		( cd "$src" && make && sudo make install ) >/dev/null 2>&1
+	fi
+done
+
+step "Removing the Navi login session"
+sudo rm -f /usr/share/xsessions/navi.desktop /etc/sudoers.d/navi \
+	/etc/X11/xorg.conf.d/30-touchpad.conf /etc/xdg/navi-mimeapps.list
+for f in "$HOME/.bash_profile" "$HOME/.zprofile"; do
+	grep -qs '^# navi-\(autostart\|path\)$' "$f" || continue
+	mkdir -p "$OUT"
+	cp -a "$f" "$OUT/$(basename "$f").before-uninstall"
+	sed -i '/^# navi-autostart$/{N;d}; /^# navi-path$/{N;d}' "$f"
+done
+
+step "Moving Navi's settings"
+for p in "$CONF" "$HOME/.local/share/navi" "$HOME/.local/state/navi" \
+	"$HOME/.cache/navi-update" "$HOME/.cache/navi-update-check" \
+	"$HOME/.cache/dwm-tagicons" "$HOME/.cache/dwm-barpos"; do
+	stash "$p"
+done
+
+printf '\n%s✓%s %sNavi is uninstalled%s\n' "$C_OK$C_B" "$C_OFF" "$C_B" "$C_OFF"
+note "Log out now. Navi keeps running until you do."
+[ $restored -gt 0 ] && note "Put back $restored of your old configs"
+note "Navi's files are in $(printf '%s' "$OUT" | sed "s|^$HOME|~|"); delete it once you're sure"
+note "Packages are still installed; Navi's list is in $(printf '%s' "$REPO" | sed "s|^$HOME|~|")/packages.txt"
+pause

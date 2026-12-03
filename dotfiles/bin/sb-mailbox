@@ -1,0 +1,81 @@
+#!/bin/sh
+
+. ~/.local/bin/bar-colors.sh
+
+mailroot="$HOME/.local/share/mail"
+icon_mail=$(printf '')
+
+has_account() {
+	[ -f "$HOME/.config/mutt/muttrc" ] && return 0
+	[ -f "$HOME/.config/neomutt/neomuttrc" ] && return 0
+	return 1
+}
+
+sender() {
+	from=$(grep -m1 -i '^From:' "$1" | sed 's/^[Ff][Rr][Oo][Mm]: *//; s/"//g')
+	name=${from%%<*}
+	name=${name% }
+	case $name in
+		''|=\?*) from=${from#*<}; name=${from%%>*} ;;
+	esac
+	printf '%s\n' "$name"
+}
+
+check_mail() {
+	if ! mbsync -a; then
+		notify-send -h string:x-dunst-stack-tag:mail "Mail" "Could not check mail."
+		return
+	fi
+	pkill -RTMIN+12 dwmblocks
+	set -- "$mailroot"/*/INBOX/new/*
+	[ -e "$1" ] || { notify-send -h string:x-dunst-stack-tag:mail "Mail" "No new mail."; return; }
+	count=$#
+	names=$(for f in "$@"; do sender "$f"; done | awk '!seen[$0]++')
+	total=$(printf '%s\n' "$names" | wc -l)
+	list=$(printf '%s\n' "$names" | head -n 3 | paste -sd ',' | sed 's/,/, /g')
+	[ "$total" -gt 3 ] && list="$list and $((total - 3)) more"
+	title="$count new messages"
+	[ "$count" = 1 ] && title="1 new message"
+	notify-send -h string:x-dunst-stack-tag:mail "$title" "$list"
+}
+
+case $BLOCK_BUTTON in
+	1)
+		if has_account; then
+			# shellcheck disable=SC2016
+			{ "$TERMINAL" -n navi-chat -e sh -c 'export GPG_TTY=$(tty); mbsync -a; exec neomutt'
+				pkill -RTMIN+12 dwmblocks; } >/dev/null 2>&1 &
+		else
+			# shellcheck disable=SC2016
+			{ "$TERMINAL" -e sh -c '
+				echo "No mail account yet."
+				echo "Add one with:  mw -a you@example.com"
+				echo "Then click the mail icon again."
+				echo
+				exec "${SHELL:-sh}"'
+				pkill -RTMIN+12 dwmblocks; } >/dev/null 2>&1 &
+		fi
+		;;
+	2)
+		if has_account; then
+			notify-send -h string:x-dunst-stack-tag:mail "Mail" "Checking for new mail..."
+			check_mail >/dev/null 2>&1 &
+		fi
+		;;
+	3)
+		notify-send -- "Email" "- Click to open mail
+- Middle click to check for new mail"
+		;;
+	6)
+		setsid -f "$TERMINAL" -e "$EDITOR" "$0"
+		;;
+esac
+
+unread=$(find "$mailroot"/*/INBOX/new -type f 2>/dev/null | wc -l)
+[ -z "$unread" ] && unread=0
+
+if [ "$unread" = "0" ]; then
+	bar_button "$icon_mail"
+else
+	bar_button "$icon_mail" "$unread"
+fi

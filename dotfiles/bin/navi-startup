@@ -1,0 +1,107 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -u
+
+LIST="$HOME/.config/navi/startup"
+DIRS=("${XDG_DATA_HOME:-$HOME/.local/share}/applications")
+IFS=: read -ra data <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+for d in "${data[@]}" "$HOME/.local/share/flatpak/exports/share" /var/lib/flatpak/exports/share; do
+	[[ " ${DIRS[*]} " == *" ${d%/}/applications "* ]] || DIRS+=("${d%/}/applications")
+done
+
+programs() {
+	local d f files=()
+	for d in "${DIRS[@]}"; do
+		for f in "$d"/*.desktop; do [ -f "$f" ] && files+=("$f"); done
+	done
+	[ ${#files[@]} -gt 0 ] || return 0
+	awk '
+	function finish() {
+		if (file == "" || seen[id]++) return
+		if (type != "Application" || exec == "" || hidden == "true" || nodisplay == "true") return
+		if (only != "" && index(";" only ";", ";navi;") == 0) return
+		if (index(";" not ";", ";navi;")) return
+		gsub(/\\\\/, "\\", exec)
+		gsub(/%%/, "\001", exec)
+		gsub(/%[a-zA-Z]/, "", exec)
+		gsub(/\001/, "%", exec)
+		print id "\037" name "\037" icon "\037" term "\037" path "\037" exec
+	}
+	FNR == 1 {
+		finish()
+		file = FILENAME; id = file; sub(/.*\//, "", id)
+		insec = 0; type = name = icon = term = path = exec = only = not = hidden = nodisplay = ""
+	}
+	/^\[/ { insec = ($0 == "[Desktop Entry]"); next }
+	!insec { next }
+	/^Type=/ { type = substr($0, 6) }
+	/^Name=/ && name == "" { name = substr($0, 6) }
+	/^Icon=/ { icon = substr($0, 6) }
+	/^Terminal=/ { term = substr($0, 10) }
+	/^Path=/ { path = substr($0, 6) }
+	/^Exec=/ { exec = substr($0, 6) }
+	/^OnlyShowIn=/ { only = substr($0, 12) }
+	/^NotShowIn=/ { not = substr($0, 11) }
+	/^Hidden=/ { hidden = substr($0, 8) }
+	/^NoDisplay=/ { nodisplay = substr($0, 11) }
+	END { finish() }
+	' "${files[@]}" | sort -t $'\037' -k2,2f
+}
+
+declare -A CHOSEN=()
+
+load() {
+	local id
+	CHOSEN=()
+	[ -f "$LIST" ] || return 0
+	while read -r id || [ -n "$id" ]; do [ -n "$id" ] && CHOSEN[$id]=1; done < "$LIST"
+}
+
+toggle() {
+	mkdir -p "${LIST%/*}"
+	{
+		[ -f "$LIST" ] && grep -vxF "$1" "$LIST"
+		[ -n "${CHOSEN[$1]:-}" ] || printf '%s\n' "$1"
+	} > "$LIST.tmp"
+	mv "$LIST.tmp" "$LIST"
+	load
+}
+
+entries() {
+	local id name icon
+	printf '\0prompt\x1fStart at login\n\0no-custom\x1ftrue\n\0keep-selection\x1ftrue\n\0keep-filter\x1ftrue\n'
+	while IFS=$'\037' read -r id name icon _; do
+		[ -n "${CHOSEN[$id]:-}" ] && name="* $name"
+		printf '%s\0icon\x1f%s\x1finfo\x1f%s\n' "$name" "$icon" "$id"
+	done < <(programs)
+}
+
+login() {
+	[ ${#CHOSEN[@]} -gt 0 ] || exit 0
+	while ! pgrep -x dwm >/dev/null; do sleep 0.1; done
+	sleep 0.5
+	local id name icon term path cmd run
+	while IFS=$'\037' read -r id name icon term path cmd; do
+		[ -n "${CHOSEN[$id]:-}" ] || continue
+		run=(sh -c "$cmd")
+		[ "$term" = true ] && run=("${TERMINAL:-st}" -e "${run[@]}")
+		[ -d "$path" ] || path=$HOME
+		(cd "$path" && setsid -f "${run[@]}" </dev/null >/dev/null 2>&1)
+	done < <(programs)
+}
+
+load
+
+if [ -n "${ROFI_RETV:-}" ]; then
+	[ "$ROFI_RETV" = 1 ] && [ -n "${ROFI_INFO:-}" ] && toggle "$ROFI_INFO"
+	entries
+	exit 0
+fi
+
+case ${1:-} in
+"") exec rofi -show startup -modi "startup:$0" -theme ~/.config/rofi/launcher.rasi \
+	-theme-str 'inputbar { children: [prompt, entry]; spacing: 0.55em; } prompt { background-color: transparent; text-color: @navi-text; }' ;;
+--login) login ;;
+*) printf 'Usage: navi-startup [--login]\n' >&2; exit 1 ;;
+esac

@@ -1,0 +1,390 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck disable=SC2154
+
+set -u
+
+OUT="$HOME/.config/navi/theme"
+DIRS=("$HOME/.config/navi/themes" "$HOME/.local/share/navi/themes")
+[ -f "$HOME/.config/navi/repo" ] && DIRS+=("$(cat "$HOME/.config/navi/repo")/themes")
+ROLES=(base surface text dim accent soft cool muted border hint comment warn hilite tagfg tagbg)
+
+usage() {
+	cat <<EOF
+Usage: navi-theme [name]       switch to a theme
+       navi-theme              list themes
+       navi-theme -m           pick a theme from a menu
+       navi-theme -r           apply the current theme again
+EOF
+}
+
+theme_file() {
+	local d
+	for d in "${DIRS[@]}"; do
+		[ -f "$d/$1" ] && { printf '%s' "$d/$1"; return 0; }
+	done
+	return 1
+}
+
+list_themes() {
+	local d f
+	for d in "${DIRS[@]}"; do
+		for f in "$d"/*; do [ -f "$f" ] && printf '%s\n' "${f##*/}"; done
+	done | sort -u
+}
+
+current() { cat "$OUT/current" 2>/dev/null || printf 'navi'; }
+
+hexok() { [[ $1 =~ ^#[0-9a-fA-F]{6}$ ]]; }
+
+load() {
+	local file r i
+	file=$(theme_file "$1") || { printf 'navi-theme: no theme called %s\n' "$1" >&2; return 1; }
+	for r in "${ROLES[@]}" visualizer media opacity; do unset "$r"; done
+	for i in $(seq 0 15); do unset "term$i"; done
+	# shellcheck disable=SC1090
+	. "$file" || return 1
+	: "${tagfg:=${accent:-}}" "${tagbg:=${base:-}}" "${media:=${soft:-}}"
+	for r in "${ROLES[@]}"; do
+		hexok "${!r:-}" || { printf 'navi-theme: %s: %s is missing or not a #rrggbb color\n' "$1" "$r" >&2; return 1; }
+	done
+	for i in $(seq 0 15); do
+		r=term$i
+		hexok "${!r:-}" || { printf 'navi-theme: %s: %s is missing or not a #rrggbb color\n' "$1" "$r" >&2; return 1; }
+	done
+	if [ -n "${opacity:-}" ] && ! awk -v o="$opacity" 'BEGIN { exit !(o ~ /^[0-9.]+$/ && o >= 0 && o <= 1) }'; then
+		printf 'navi-theme: %s: opacity must be a number from 0 to 1\n' "$1" >&2
+		return 1
+	fi
+	THEME=$1
+}
+
+lum() {
+	awk -v h="${1#\#}" 'function c(x) { x = x / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ^ 2.4 }
+	BEGIN { printf "%f", 0.2126 * c(strtonum("0x" substr(h, 1, 2))) + 0.7152 * c(strtonum("0x" substr(h, 3, 2))) + 0.0722 * c(strtonum("0x" substr(h, 5, 2))) }'
+}
+
+readable_on() {
+	awk -v bg="$(lum "$1")" -v t="$(lum "$text")" -v b="$(lum "$base")" '
+	function cr(x, y) { return x > y ? (x + 0.05) / (y + 0.05) : (y + 0.05) / (x + 0.05) }
+	BEGIN { exit !(cr(t, bg) >= 3 || cr(t, bg) >= cr(b, bg)) }' \
+		&& printf '%s' "$text" || printf '%s' "$base"
+}
+
+selection() {
+	awk -v a="${1#\#}" -v t=ffffff -v b="${base#\#}" '
+	function c(x) { x = x / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ^ 2.4 }
+	function lum(r, g, bl) { return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(bl) }
+	function cr(x, y) { return x > y ? (x + 0.05) / (y + 0.05) : (y + 0.05) / (x + 0.05) }
+	function ch(h, i) { return strtonum("0x" substr(h, i, 2)) }
+	BEGIN {
+		lt = lum(ch(t, 1), ch(t, 3), ch(t, 5)); lb = lum(ch(b, 1), ch(b, 3), ch(b, 5))
+		for (k = 0; k <= 100; k++) {
+			f = k / 100
+			for (i = 0; i < 3; i++) m[i] = ch(a, 2 * i + 1) + (ch(b, 2 * i + 1) - ch(a, 2 * i + 1)) * f
+			l = lum(m[0], m[1], m[2])
+			if (k == 0 && cr(lb, l) >= 8.5) { printf "#%s #%s", a, b; exit }
+			if (cr(lt, l) >= 3) { printf "#%02x%02x%02x #%s", m[0] + 0.5, m[1] + 0.5, m[2] + 0.5, t; exit }
+		}
+		printf "#%s #%s", a, b
+	}'
+}
+
+rgb() { printf '38;2;%d;%d;%d' "0x${1:1:2}" "0x${1:3:2}" "0x${1:5:2}"; }
+
+filter_cava() {
+	sed -E "s/^(gradient_color_1 *= *).*/\1'$cool'/
+		s/^(gradient_color_2 *= *).*/\1'$accent'/
+		s/^(gradient_color_3 *= *).*/\1'$text'/"
+}
+
+filter_fastfetch() {
+	sed -E "s/(\"(title|yellow)\": \")38;2;[0-9;]+\"/\1$(rgb "$accent")\"/
+		s/(\"(keys|green)\": \")38;2;[0-9;]+\"/\1$(rgb "$dim")\"/
+		s/(\"(separator|outputColor)\": \")38;2;[0-9;]+\"/\1$(rgb "$cool")\"/
+		s/(\"output\": \")38;2;[0-9;]+\"/\1$(rgb "$text")\"/
+		s/(\"red\": \")38;2;[0-9;]+\"/\1$(rgb "$warn")\"/"
+}
+
+xterm256() {
+	awk -v h="${1#\#}" 'function v(i) { return i ? 55 + 40 * i : 0 }
+	function q(x) { return x < 48 ? 0 : x < 115 ? 1 : int((x - 35) / 40) }
+	BEGIN {
+		r = strtonum("0x" substr(h, 1, 2)); g = strtonum("0x" substr(h, 3, 2)); b = strtonum("0x" substr(h, 5, 2))
+		cr = q(r); cg = q(g); cb = q(b)
+		dc = (v(cr) - r) ^ 2 + (v(cg) - g) ^ 2 + (v(cb) - b) ^ 2
+		y = int(((r + g + b) / 3 - 8) / 10 + 0.5); y = y < 0 ? 0 : y > 23 ? 23 : y; gv = 8 + 10 * y
+		dg = (gv - r) ^ 2 + (gv - g) ^ 2 + (gv - b) ^ 2
+		print (dg < dc ? 232 + y : 16 + 36 * cr + 6 * cg + cb)
+	}'
+}
+
+mix() {
+	printf '#%02x%02x%02x' $(( (0x${1:1:2} + 0x${2:1:2}) / 2 )) $(( (0x${1:3:2} + 0x${2:3:2}) / 2 )) $(( (0x${1:5:2} + 0x${2:5:2}) / 2 ))
+}
+
+filter_lfcolors() {
+	sed -E "s/^di 38;2;[0-9;]+/di $(rgb "$accent")/
+		s/^fi 38;2;[0-9;]+/fi $(rgb "$text")/
+		s/^ln 38;2;[0-9;]+/ln $(rgb "$cool")/
+		s/^ex 38;2;[0-9;]+/ex $(rgb "$dim")/
+		s/^(\*\.(jpg|jpeg|png|gif|webp|bmp|svg|heic|avif|mp3|flac|ogg|opus|wav|m4a|mp4|mkv|webm|avi|mov)) 38;2;[0-9;]+/\1 $(rgb "$media")/
+		s/^(\*\.(pdf|epub|djvu)) 38;2;[0-9;]+/\1 $(rgb "$soft")/
+		s/^(\*\.(zip|tar|gz|tgz|xz|zst|bz2|7z|rar)) 38;2;[0-9;]+/\1 $(rgb "$warn")/
+		s/^(\*\.(txt|md)) 38;2;[0-9;]+/\1 $(rgb "$text")/"
+}
+
+filter_ncmpcpp() {
+	local vis=${visualizer:-} c
+	if [ -z "$vis" ]; then
+		for c in "$cool" "$(mix "$cool" "$accent")" "$accent" "$accent" "$(mix "$accent" "$soft")" "$soft" "$(mix "$soft" "$text")" "$text"; do
+			vis="${vis:+$vis, }$(xterm256 "$c")"
+		done
+	fi
+	sed -E "s/^(visualizer_color *= *).*/\1$vis/"
+}
+
+ansi_name() {
+	awk -v h="${1#\#}" -v t="$term1 $term2 $term3 $term4 $term5 $term6" '
+	function c(x, i) { return strtonum("0x" substr(x, i, 2)) }
+	BEGIN {
+		split("red green yellow blue magenta cyan", name); split(t, col)
+		for (i = 1; i <= 6; i++) {
+			x = substr(col[i], 2)
+			d = (c(x, 1) - c(h, 1)) ^ 2 + (c(x, 3) - c(h, 3)) ^ 2 + (c(x, 5) - c(h, 5)) ^ 2
+			if (i == 1 || d < best) { best = d; pick = name[i] }
+		}
+		print pick
+	}'
+}
+
+filter_calcurse() {
+	sed -E "s/^appearance\.theme=.*/appearance.theme=$(ansi_name "$accent") on default/"
+}
+
+filter_for() {
+	case $1 in
+	*/cava/config) printf 'filter_cava' ;;
+	*/fastfetch/config.jsonc) printf 'filter_fastfetch' ;;
+	*/ncmpcpp/config) printf 'filter_ncmpcpp' ;;
+	*/lf/colors) printf 'filter_lfcolors' ;;
+	*/calcurse/conf) printf 'filter_calcurse' ;;
+	*) return 1 ;;
+	esac
+}
+
+edit_in_place() {
+	local f=$1 fn tmp
+	[ -f "$f" ] || return 0
+	fn=$(filter_for "$f") || return 0
+	tmp=$(mktemp) || return 1
+	if "$fn" < "$f" > "$tmp" && ! cmp -s "$tmp" "$f"; then
+		cat "$tmp" > "$f"
+	fi
+	rm -f "$tmp"
+}
+
+default_opacity() {
+	local o
+	o=$(awk -F: '$1 == "st.alpha" { gsub(/[ \t]/, "", $2); print $2; exit }' "$HOME/.Xresources" 2>/dev/null)
+	printf '%s' "${o:-0.65}"
+}
+
+write_files() {
+	local r i tagtext=#ffffff
+	awk -v a="$(lum "$accent")" -v b="$(lum "$base")" 'BEGIN { exit !((a + 0.05) / (b + 0.05) >= 8.5) }' && tagtext=$base
+	mkdir -p "$OUT" "$HOME/.config/dunst/dunstrc.d" "$HOME/.config/rofi"
+
+	{
+		printf "navi_theme='%s'\n" "$THEME"
+		for r in "${ROLES[@]}"; do printf "navi_%s='%s'\n" "$r" "${!r}"; done
+		for i in $(seq 0 15); do r=term$i; printf "navi_%s='%s'\n" "$r" "${!r}"; done
+		printf "navi_onaccent='%s'\n" "$(readable_on "$accent")"
+	} > "$OUT/colors.sh"
+
+	{
+		printf 'st.background: %s\nst.foreground: %s\nst.cursorColor: %s\n' "$surface" "$text" "$soft"
+		printf 'st.alpha: %s\n' "${opacity:-$(default_opacity)}"
+		for i in $(seq 0 15); do r=term$i; printf 'st.color%s: %s\n' "$i" "${!r}"; done
+		printf 'dwm.normfg: %s\ndwm.normbg: %s\ndwm.normborder: %s\n' "$text" "$base" "$border"
+		printf 'dwm.selfg: %s\ndwm.selbg: %s\ndwm.selborder: %s\n' "$tagtext" "$accent" "$accent"
+		printf 'slock.input: %s\nslock.failed: %s\nslock.text: %s\nslock.dim: %s\nslock.base: %s\n' "$accent" "$warn" "$text" "$dim" "$base"
+		printf 'Nsxiv.window.background: %s\nNsxiv.window.foreground: %s\n' "$surface" "$text"
+		printf 'Nsxiv.bar.background: %s\nNsxiv.bar.foreground: %s\n' "$surface" "$text"
+	} > "$OUT/Xresources"
+
+	local alpha=bf
+	awk -v l="$(lum "$base")" 'BEGIN { exit !(l > 0.5) }' && alpha=f2
+	cat > "$HOME/.config/dunst/dunstrc.d/navi-theme.conf" <<EOF
+[global]
+    format = "<span foreground='$accent'><b>%s</b></span>\n%b"
+
+[urgency_low]
+    background = "${base}$alpha"
+    foreground = "$text"
+    frame_color = "$muted"
+    highlight = "$accent"
+
+[urgency_normal]
+    background = "${base}$alpha"
+    foreground = "$text"
+    frame_color = "$muted"
+    highlight = "$accent"
+
+[urgency_critical]
+    background = "${base}$alpha"
+    foreground = "$text"
+    frame_color = "$accent"
+    highlight = "$accent"
+EOF
+
+	local selbg=$accent seltext
+	[ "$tagbg" != "$base" ] && selbg=$tagbg
+	read -r selbg seltext <<<"$(selection "$selbg")"
+	cat > "$HOME/.config/rofi/navi-theme.rasi" <<EOF
+* {
+	navi-bg: ${base}$alpha;
+	navi-text: $text;
+	navi-dim: $dim;
+	navi-accent: $accent;
+	navi-muted: $muted;
+	navi-selected: $selbg;
+	navi-selected-text: $seltext;
+}
+EOF
+
+	cat > "$OUT/zathurarc" <<EOF
+set highlight-color "rgba($((0x${accent:1:2})),$((0x${accent:3:2})),$((0x${accent:5:2})),0.5)"
+set highlight-active-color "rgba($((0x${hilite:1:2})),$((0x${hilite:3:2})),$((0x${hilite:5:2})),0.5)"
+set default-bg "$surface"
+set default-fg "$text"
+set statusbar-bg "$surface"
+set statusbar-fg "$text"
+set inputbar-bg "$surface"
+set inputbar-fg "$text"
+EOF
+
+	edit_in_place "$HOME/.config/cava/config"
+	edit_in_place "$HOME/.config/fastfetch/config.jsonc"
+	edit_in_place "$HOME/.config/ncmpcpp/config"
+	edit_in_place "$HOME/.config/lf/colors"
+	local cc="$HOME/.config/calcurse"
+	[ -d "$HOME/.calcurse" ] && cc="$HOME/.calcurse"
+	if [ -f "$cc/conf" ] && grep -q '^appearance\.theme=' "$cc/conf"; then
+		edit_in_place "$cc/conf"
+	else
+		mkdir -p "$cc"
+		printf 'appearance.theme=%s on default\n' "$(ansi_name "$accent")" >> "$cc/conf"
+	fi
+
+	printf '%s\n' "$THEME" > "$OUT/current"
+	date +%s%N > "$OUT/stamp"
+}
+
+catches_usr1() {
+	local mask
+	mask=$(awk '/^SigCgt:/ {print $2}' "/proc/$1/status" 2>/dev/null) || return 1
+	[ -n "$mask" ] && (( 0x$mask & 0x200 ))
+}
+
+reload() {
+	local pid
+	[ -n "${DISPLAY:-}" ] || return 0
+	xrdb -merge "$OUT/Xresources"
+	if pgrep -x dwmblocks >/dev/null; then
+		pkill -x dwmblocks
+		for _ in $(seq 20); do pgrep -x dwmblocks >/dev/null || break; sleep 0.1; done
+		setsid -f dwmblocks >/dev/null 2>&1
+	fi
+	for pid in $(pgrep -x st); do
+		catches_usr1 "$pid" && kill -USR1 "$pid"
+	done
+	if pgrep -x dunst >/dev/null && ! dunstctl reload >/dev/null 2>&1; then
+		pkill -x dunst
+		for _ in $(seq 20); do pgrep -x dunst >/dev/null || break; sleep 0.1; done
+		setsid -f dunst >/dev/null 2>&1
+	fi
+	return 0
+}
+
+theme_info() {
+	local file
+	file=$(theme_file "$1") || return 1
+	(
+		for r in name base accent soft cool; do unset "$r"; done
+		# shellcheck disable=SC1090
+		. "$file" 2>/dev/null
+		printf '%s\t%s\t%s\t%s\t%s\n' "${name:-$1}" "${base:-#000000}" "${accent:-#ffffff}" "${soft:-${accent:-#ffffff}}" "${cool:-${accent:-#ffffff}}"
+	)
+}
+
+menu_rows() {
+	local t cur info n b a s c
+	cur=$(current)
+	while read -r t; do
+		info=$(theme_info "$t") || continue
+		IFS=$'\t' read -r n b a s c <<< "$info"
+		n=${n//&/&amp;} n=${n//</&lt;} n=${n//>/&gt;}
+		printf "<span bgcolor='%s'> <span fgcolor='%s'>■</span> <span fgcolor='%s'>■</span> <span fgcolor='%s'>■</span> </span>  %s" "$b" "$a" "$s" "$c" "$n"
+		[ "$t" = "$cur" ] && printf " <span alpha='50%%'>(current)</span>"
+		printf '\n'
+	done
+}
+
+menu() {
+	local themes row pick
+	themes=$(list_themes)
+	row=$(printf '%s\n' "$themes" | grep -nxF "$(current)" | cut -d: -f1)
+	row=$(( ${row:-1} - 1 ))
+	pick=$(printf '%s\n' "$themes" | menu_rows |
+		rofi -dmenu -i -no-custom -markup-rows -format i -p "Theme" \
+		-selected-row "$row" -theme ~/.config/rofi/menu.rasi) || exit 0
+	[ -n "$pick" ] || exit 0
+	pick=$(printf '%s\n' "$themes" | sed -n "$((pick + 1))p")
+	[ -n "$pick" ] || exit 0
+	apply "$pick" >/dev/null
+	command -v notify-send >/dev/null && notify-send "Theme" "Switched to ${name:-$pick}." 2>/dev/null
+	return 0
+}
+
+apply() {
+	load "$1" || exit 1
+	write_files
+	reload
+	printf 'Switched to %s.\n' "${name:-$1}"
+}
+
+case ${1:-} in
+"")
+	cur=$(current)
+	list_themes | while read -r t; do
+		mark=' '
+		[ "$t" = "$cur" ] && mark='*'
+		if [ -t 1 ] && info=$(theme_info "$t"); then
+			IFS=$'\t' read -r n b ac so co <<< "$info"
+			bg=$(rgb "$b")
+			printf '%s \033[48%sm \033[%sm■ \033[%sm■ \033[%sm■ \033[0m  %-12s %s\n' \
+				"$mark" "${bg#38}" "$(rgb "$ac")" "$(rgb "$so")" "$(rgb "$co")" "$t" "$n"
+		else
+			printf '%s %s\n' "$mark" "$t"
+		fi
+	done ;;
+-h | --help) usage ;;
+-m | --menu) menu ;;
+-r | --reapply) apply "$(current)" ;;
+--login)
+	if ! load "$(current)" 2>/dev/null; then
+		printf 'navi-theme: your theme, %s, is missing. Using navi.\n' "$(current)" >&2
+		load navi || exit 1
+	fi
+	write_files
+	[ -n "${DISPLAY:-}" ] && xrdb -merge "$OUT/Xresources"
+	exit 0 ;;
+--filter)
+	[ $# -eq 2 ] || { usage >&2; exit 1; }
+	fn=$(filter_for "$2") || exec cat
+	load "$(current)" 2>/dev/null || load navi 2>/dev/null || exec cat
+	"$fn" ;;
+-*) usage >&2; exit 1 ;;
+*) apply "$1" ;;
+esac

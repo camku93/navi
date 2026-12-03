@@ -1,0 +1,5 @@
+#!/bin/sh
+
+. ~/.local/bin/bar-colors.sh
+
+bar_divider

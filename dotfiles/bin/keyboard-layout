@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+conf="$HOME/.config/navi/keyboard"
+list=/usr/share/X11/xkb/rules/base.lst
+
+latin() {
+	setxkbmap -print -layout "$1" ${2:+-variant "$2"} 2>/dev/null |
+		xkbcomp -w0 -xkb - - 2>/dev/null | grep -Eq '\[ *w, *W'
+}
+
+apply() {
+	layout=${1%%:*}
+	variant=
+	case $1 in *:*) variant=${1#*:} ;; esac
+	if latin "$layout" "$variant"; then
+		setxkbmap -layout "$layout" ${variant:+-variant "$variant"}
+	else
+		setxkbmap -layout "$layout,us" -variant "$variant,"
+	fi
+}
+
+if [ "${1:-}" = --login ]; then
+	[ -s "$conf" ] && apply "$(cat "$conf")"
+	exit 0
+fi
+
+[ -r "$list" ] || { notify-send "Keyboard layout" "Can't find the list of layouts."; exit 1; }
+
+tab=$(printf '\t')
+choice=$(awk -v tab="$tab" '
+	/^! layout/ { s = 1; next }
+	/^! variant/ { s = 2; next }
+	/^!/ { s = 0 }
+	s == 1 && NF { code = $1; $1 = ""; sub(/^ +/, ""); print $0 tab code }
+	s == 2 && NF { v = $1; l = $2; sub(/:$/, "", l); $1 = ""; $2 = ""; sub(/^ +/, ""); print $0 tab l ":" v }
+' "$list" | sort -u | rofi -dmenu -i -p "Keyboard" -display-columns 1 \
+	-display-column-separator "$tab" -theme ~/.config/rofi/menu.rasi)
+[ -n "$choice" ] || exit 0
+
+code=${choice##*"$tab"}
+name=${choice%%"$tab"*}
+apply "$code" || { notify-send "Keyboard layout" "Couldn't switch to $name."; exit 1; }
+mkdir -p "${conf%/*}"
+printf '%s\n' "$code" > "$conf"
+notify-send -h string:x-dunst-stack-tag:keyboard "Keyboard layout" "$name"

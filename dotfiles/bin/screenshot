@@ -1,0 +1,23 @@
+#!/bin/sh
+
+dir="$HOME/Pictures/Screenshots"
+mkdir -p "$dir"
+file="$dir/$(date '+%y%m%d-%H%M-%S').png"
+
+case "$1" in
+	area) maim -s "$file" ;;
+	delay)
+		notify-send -t 1500 "Screenshot in 5 seconds"
+		sleep 5
+		maim "$file" ;;
+	delay-area)
+		geom=$(slop -f "%g") || exit 0
+		notify-send -t 1500 "Screenshot in 5 seconds"
+		sleep 5
+		maim -g "$geom" "$file" ;;
+	*)    maim "$file" ;;
+esac
+
+[ -f "$file" ] || exit 0
+xclip -selection clipboard -t image/png -i "$file"
+notify-send "Screenshot saved and copied" "$file"

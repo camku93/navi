@@ -1,0 +1,12 @@
+#!/bin/bash
+
+case $BLOCK_BUTTON in
+	1) dunstctl set-paused false ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+[ "$(dunstctl is-paused 2>/dev/null)" = true ] || exit 0
+
+. ~/.local/bin/bar-colors.sh
+
+bar_button "$(printf '\U000f009b')"

@@ -1,0 +1,49 @@
+#!/bin/bash
+
+[ "$1" = popup ] && popup=1
+
+case $BLOCK_BUTTON in
+	1) { "$TERMINAL" -e navi-colors pulsemixer; pkill -RTMIN+10 dwmblocks; } >/dev/null 2>&1 & ;;
+	2) pamixer --toggle-mute; popup=1 ;;
+	4) pamixer --increase 1; popup=1 ;;
+	5) pamixer --decrease 1; popup=1 ;;
+	3) notify-send -- "Volume" "- Click to open the mixer
+- Middle click to mute
+- Scroll to adjust volume" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+. ~/.local/bin/bar-colors.sh
+
+icon_mute=$(printf '\ueee8')
+icon_off=$(printf '\uf026')
+icon_low=$(printf '\uf027')
+icon_high=$(printf '\uf028')
+
+show() {
+	[ -n "$popup" ] || return
+	notify-send -t 1500 -h int:transient:1 -h string:x-dunst-stack-tag:volume "$@" >/dev/null 2>&1 &
+}
+
+if timeout 1 pamixer --get-mute | grep -q "true"; then
+	show "Volume" "Muted"
+	bar_button "$icon_mute"
+	exit
+fi
+
+vol="$(timeout 1 pamixer --get-volume)"
+[ -z "$vol" ] && exit
+
+show -h "int:value:$vol" "Volume" "$vol%"
+
+if [ "$vol" -ge 66 ]; then
+	icon="$icon_high"
+elif [ "$vol" -ge 33 ]; then
+	icon="$icon_low"
+elif [ "$vol" -ge 1 ]; then
+	icon="$icon_off"
+else
+	icon="$icon_mute"
+fi
+
+bar_button "$icon"

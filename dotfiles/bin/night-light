@@ -1,0 +1,23 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+state="$HOME/.config/navi/night-light"
+
+start() { pgrep -x gammastep >/dev/null || setsid -f gammastep >/dev/null 2>&1; }
+
+case ${1:-} in
+--login)
+	[ -f "$state" ] && start
+	exit 0 ;;
+esac
+
+if [ -f "$state" ]; then
+	rm -f "$state"
+	pkill -x gammastep
+	notify-send -h string:x-dunst-stack-tag:night-light "Night light off"
+else
+	mkdir -p "$(dirname "$state")"
+	: > "$state"
+	start
+	notify-send -h string:x-dunst-stack-tag:night-light "Night light on" "Warmer screen from evening to morning"
+fi

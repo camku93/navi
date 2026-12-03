@@ -1,0 +1,45 @@
+#!/bin/bash
+
+. ~/.local/bin/bar-colors.sh
+
+conf="$HOME/.config/navi/clock"
+clock=$(cat "$conf" 2>/dev/null)
+
+case $BLOCK_BUTTON in
+	14|15)
+		[ "$clock" = 24 ] && clock=12 || clock=24
+		mkdir -p "${conf%/*}"
+		echo "$clock" > "$conf" ;;
+esac
+
+if [ "$clock" = 24 ]; then
+	fmt='%H:%M'
+else
+	fmt='%-I:%M %p'
+fi
+
+case $BLOCK_BUTTON in
+	1)
+		today=$(date +%-d)
+		hl="<b><span color='$BAR_ACCENT'>&</span></b>"
+		c=$(cal)
+		first=$(date +%Y-%m-01)
+		n=$(date -d "$first +1 month -1 day" +%-d)
+		for d in $(calcurse -Q --input-datefmt 4 --from "$first" --days "$n" --output-datefmt '%-d' \
+			--format-apt '' --format-event '' --format-recur-apt '' --format-recur-event '' 2>/dev/null | sed -n 's/:$//p'); do
+			c=$(printf '%s\n' "$c" | sed "2,\$ s|\<$d\>|<u>&</u>|")
+		done
+		c=$(printf '%s\n' "$c" | sed "2,\$ s|\<$today\>|$hl|")
+		notify-send "This Month" "<tt>$c</tt>"
+		notify-send "Appointments" "$(calcurse -d3 \
+			--format-apt " - %(start:$fmt) -> %(end:$fmt)\n\t%m\n" \
+			--format-recur-apt " - %(start:$fmt) -> %(end:$fmt)\n\t%m\n")" ;;
+	2) setsid -f "$TERMINAL" -e calcurse ;;
+	3) notify-send -- "Time and date" "- Left click shows the month and appointments
+- Middle click opens calcurse
+- Super+scroll to switch between 12 and 24-hour time" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+now=$(date "+$fmt")
+printf '^c%s^ %s^d^ \n' "$BAR_TEXT" "$now"

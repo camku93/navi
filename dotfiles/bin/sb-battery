@@ -1,0 +1,119 @@
+#!/bin/bash
+
+set -- /sys/class/power_supply/BAT?*
+[ -e "$1" ] || exit 0
+
+read_sum() {
+	local f t=0 v
+	for f in /sys/class/power_supply/BAT?*/"$1"; do
+		[ -r "$f" ] && read -r v < "$f" && t=$((t + v))
+	done
+	echo "$t"
+}
+
+status=Full
+for b in /sys/class/power_supply/BAT?*; do
+	read -r s < "$b/status"
+	case $s in
+		Charging) status=Charging ;;
+		Discharging) [ "$status" = Charging ] || status=Discharging ;;
+	esac
+done
+
+now=$(read_sum energy_now) full=$(read_sum energy_full) design=$(read_sum energy_full_design) rate=$(read_sum power_now)
+if [ "$full" -eq 0 ]; then
+	now=$(read_sum charge_now) full=$(read_sum charge_full) design=$(read_sum charge_full_design) rate=$(read_sum current_now)
+fi
+if [ "$full" -gt 0 ]; then
+	pct=$((now * 100 / full))
+else
+	read -r pct < "$1/capacity"
+fi
+[ "$pct" -gt 100 ] && pct=100
+
+details() {
+	local t="" h=""
+	if [ "$rate" -gt 0 ]; then
+		case $status in
+			Discharging) t=$((now * 60 / rate)); t="Empty in $((t / 60)):$(printf '%02d' $((t % 60)))" ;;
+			Charging) t=$(((full - now) * 60 / rate)); t="Full in $((t / 60)):$(printf '%02d' $((t % 60)))" ;;
+		esac
+	fi
+	[ "$design" -gt 0 ] && h="Health: $((full * 100 / design))%"
+	case $status in
+		Charging) s="$pct%, charging" ;;
+		Discharging) s="$pct%" ;;
+		*) [ "$pct" -ge 95 ] && s="$pct%, full" || s="$pct%, plugged in" ;;
+	esac
+	notify-send -h string:x-dunst-stack-tag:battery "Battery" "$(printf '%s\n' "$s" "$t" "$h" | sed '/^$/d')"
+}
+
+case $BLOCK_BUTTON in
+	1) details ;;
+	2) setsid -f "$TERMINAL" -e navi-colors battop ;;
+	3) notify-send -- "Battery level" "- Click for details
+- Middle click opens battop
+- Scroll to adjust backlight" ;;
+	4) brightnessctl -q set +10% ;;
+	5) brightnessctl -q set 10%- ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+. ~/.local/bin/bar-colors.sh
+
+state="${XDG_CACHE_HOME:-$HOME/.cache}/navi-battery-warned"
+sleep_at="$state-sleep"
+if [ "$status" = Discharging ]; then
+	mkdir -p "${state%/*}"
+	warned=$(cat "$state" 2>/dev/null)
+	if [ "$pct" -le 3 ]; then
+		if [ ! -f "$sleep_at" ]; then
+			date +%s > "$sleep_at"
+			notify-send -u critical -h string:x-dunst-stack-tag:battery "Battery empty" "Going to sleep in 1 minute. Plug in to stay awake."
+		elif [ $(($(date +%s) - $(cat "$sleep_at"))) -ge 60 ]; then
+			rm -f "$sleep_at"
+			loginctl suspend 2>/dev/null || systemctl suspend
+		fi
+	elif [ "$pct" -le 5 ] && [ "${warned:-100}" -gt 5 ]; then
+		notify-send -u critical -h string:x-dunst-stack-tag:battery "Battery almost empty" "$pct% left. Plug in now."
+		echo 5 > "$state"
+	elif [ "$pct" -le 15 ] && [ "${warned:-100}" -gt 15 ]; then
+		notify-send -h string:x-dunst-stack-tag:battery "Battery low" "$pct% left."
+		echo 15 > "$state"
+	fi
+else
+	rm -f "$state" "$sleep_at"
+fi
+
+level=$((pct / 10 * 10))
+if [ "$status" = Charging ]; then
+	case $level in
+		100 | 90) icon=$(printf '\U000f008b') ;;
+		80) icon=$(printf '\U000f008a') ;;
+		70) icon=$(printf '\U000f089e') ;;
+		60) icon=$(printf '\U000f0089') ;;
+		50) icon=$(printf '\U000f089d') ;;
+		40) icon=$(printf '\U000f0088') ;;
+		30) icon=$(printf '\U000f0087') ;;
+		20) icon=$(printf '\U000f0086') ;;
+		10) icon=$(printf '\U000f089c') ;;
+		*) icon=$(printf '\U000f089f') ;;
+	esac
+elif [ "$pct" -ge 95 ]; then
+	icon=$(printf '\U000f0079')
+elif [ "$status" = Discharging ] && [ "$pct" -le 15 ]; then
+	icon=$(printf '\U000f10cd')
+else
+	case $level in
+		90) icon=$(printf '\U000f0082') ;;
+		80) icon=$(printf '\U000f0081') ;;
+		70) icon=$(printf '\U000f0080') ;;
+		60) icon=$(printf '\U000f007f') ;;
+		50) icon=$(printf '\U000f007e') ;;
+		40) icon=$(printf '\U000f007d') ;;
+		30) icon=$(printf '\U000f007c') ;;
+		*) icon=$(printf '\U000f007b') ;;
+	esac
+fi
+
+bar_button "$icon"

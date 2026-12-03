@@ -1,0 +1,25 @@
+#!/bin/bash
+
+case $BLOCK_BUTTON in
+	1) { "$TERMINAL" -e navi-colors bluetui; pkill -RTMIN+20 dwmblocks; } >/dev/null 2>&1 & ;;
+	2)
+		devices=$(timeout 3 bluetoothctl devices Connected 2>/dev/null | cut -d' ' -f3-)
+		notify-send "Bluetooth" "${devices:-Nothing connected}" ;;
+	3) notify-send -- "Bluetooth" "- Click to manage devices
+- Middle click shows what's connected" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+command -v bluetoothctl >/dev/null 2>&1 || exit 0
+pgrep -x bluetoothd >/dev/null || exit 0
+timeout 3 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' || exit 0
+
+. ~/.local/bin/bar-colors.sh
+
+if [ -n "$(timeout 3 bluetoothctl devices Connected 2>/dev/null)" ]; then
+	icon=$(printf '\U000f00b1')
+else
+	icon=$(printf '\U000f00af')
+fi
+
+bar_button "$icon"
