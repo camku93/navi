@@ -644,7 +644,7 @@ install_aur() {
 	[ -r /etc/os-release ] && id=$(. /etc/os-release; echo "${ID:-}")
 	compgen -G '/sys/class/power_supply/BAT*' >/dev/null && laptop=1
 	if [ "$id" = parabola ]; then
-		MISSING+=(yay abook)
+		MISSING+=(yay abook simple-mtpfs)
 		[ $laptop -eq 1 ] && MISSING+=(battop-bin)
 		return 0
 	fi
@@ -660,6 +660,7 @@ install_aur() {
 	command -v yay >/dev/null 2>&1 || MISSING+=(yay)
 
 	aur_get abook abook
+	aur_get simple-mtpfs simple-mtpfs
 	[ $laptop -eq 1 ] && aur_get battop battop-bin
 	return 0
 }

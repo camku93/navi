@@ -30,14 +30,48 @@ for disc in $optical; do
 	list+="[Disc] $disc — $label"$'\n'
 done
 
+if command -v simple-mtpfs >/dev/null 2>&1; then
+	while IFS= read -r line; do
+		[[ $line =~ ^([0-9]+):\ (.*)$ ]] || continue
+		list+="[Phone] ${BASH_REMATCH[1]} — ${BASH_REMATCH[2]}"$'\n'
+	done < <(simple-mtpfs -l 2>/dev/null)
+elif grep -qsx MTP /sys/bus/usb/devices/*/interface; then
+	list+="[Phone] Install phone support (simple-mtpfs)"$'\n'
+fi
+
 if [ -z "$list" ]; then
-	notify-send "Mount" "No unmounted USB drives or discs."
+	notify-send "Mount" "No USB drives, discs or phones to mount."
 	exit
 fi
 
 choice=$(printf '%s' "$list" \
 	| rofi -dmenu -i -p "Mount" -theme "$theme")
 [ -z "$choice" ] && exit
+
+case $choice in
+"[Phone] Install"*)
+	if command -v yay >/dev/null 2>&1; then
+		setsid -f "$TERMINAL" -e yay -S simple-mtpfs
+	else
+		notify-send "Mount" "Phones need simple-mtpfs from the AUR."
+	fi
+	exit ;;
+"[Phone]"*)
+	n=1
+	mp="$HOME/Phone"
+	while mountpoint -q "$mp" || [ -n "$(ls -A "$mp" 2>/dev/null)" ]; do
+		n=$((n + 1))
+		mp="$HOME/Phone$n"
+	done
+	mkdir -p "$mp"
+	if simple-mtpfs --device "$(echo "$choice" | awk '{ print $2 }')" "$mp" 2>/dev/null; then
+		notify-send "Mount" "Mounted your phone at ~/${mp##*/}"
+	else
+		rmdir "$mp" 2>/dev/null
+		notify-send "Mount" "Couldn't mount the phone. Unlock it, pick File transfer in its USB notification, then try again."
+	fi
+	exit ;;
+esac
 
 device=$(echo "$choice" | awk '{ print $2 }')
 result=$(udisksctl mount -b "$device" 2>&1)

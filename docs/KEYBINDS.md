@@ -82,8 +82,8 @@
 | Super+F1 | Open this guide |
 | Super+F2 | Config files menu |
 | Super+F3 | File search |
-| Super+F5 | Mount USB or disc |
-| Super+Shift+F5 | Unmount USB or disc |
+| Super+F5 | Mount USB, disc or phone |
+| Super+Shift+F5 | Unmount USB, disc or phone |
 | Super+F6 | Display scale |
 | Super+Shift+F6 | Night light on/off |
 | Super+F7 | Default programs |

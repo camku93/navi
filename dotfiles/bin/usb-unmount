@@ -29,14 +29,31 @@ for disc in $optical; do
 	list+="[Disc] $disc — $label — $mp"$'\n'
 done
 
+while IFS= read -r mp; do
+	list+="[Phone] $mp"$'\n'
+done < <(findmnt -rn -o TARGET,SOURCE,FSTYPE \
+	| awk '$3 == "fuse.simple-mtpfs" || $2 == "simple-mtpfs" { print $1 }' \
+	| while IFS= read -r t; do printf '%b\n' "$t"; done)
+
 if [ -z "$list" ]; then
-	notify-send "Unmount" "No mounted USB drives or discs."
+	notify-send "Unmount" "No mounted USB drives, discs or phones."
 	exit
 fi
 
 choice=$(printf '%s' "$list" \
 	| rofi -dmenu -i -p "Unmount" -theme "$theme")
 [ -z "$choice" ] && exit
+
+if [[ $choice == "[Phone] "* ]]; then
+	mp=${choice#"[Phone] "}
+	if fusermount -u "$mp" 2>/dev/null || fusermount3 -u "$mp" 2>/dev/null; then
+		rmdir "$mp" 2>/dev/null
+		notify-send "Unmount" "Unmounted your phone"
+	else
+		notify-send "Unmount" "Couldn't unmount the phone. Close anything using it and try again."
+	fi
+	exit
+fi
 
 device=$(echo "$choice" | awk '{ print $2 }')
 result=$(udisksctl unmount -b "$device" 2>&1)
