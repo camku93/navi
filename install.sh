@@ -509,16 +509,6 @@ install_mutt_wizard() {
 	( cd "$dir" && sudo make install ) || warn "mutt-wizard install failed."
 }
 
-install_nvchad() {
-	[ -d "$HOME/.config/nvim" ] && return 0
-	say "Installing NvChad (it finishes setting itself up the first time you run nvim)"
-	if git clone --depth 1 https://github.com/NvChad/starter "$HOME/.config/nvim"; then
-		rm -rf "$HOME/.config/nvim/.git"
-	else
-		warn "Could not download NvChad."
-	fi
-}
-
 install_file() {
 	local src=$1 dst=$2 rel
 	if [ -e "$dst" ] && ! cmp -s "$src" "$dst"; then
@@ -757,7 +747,6 @@ setup_navi() {
 	setup_services
 	setup_groups
 	install_mutt_wizard
-	install_nvchad
 	install_dotfiles
 	install_system_files
 	set_shell

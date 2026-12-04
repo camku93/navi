@@ -57,11 +57,8 @@ zsh
 zsh-autosuggestions
 zsh-syntax-highlighting
 gvim
-neovim
-ripgrep
 fd
 bat
-tree-sitter-cli
 
 # files, media, music
 lf

@@ -173,7 +173,7 @@ static const Key keys[] = {
 	{ Mod4Mask,			XK_e,      spawn,          SHCMD("st -n navi-chat -e neomutt") },
 	{ Mod4Mask,                     XK_m,      spawn,          SHCMD("st -n navi-media -e ncmpcppv") },
 	{ Mod4Mask,			XK_v,	   spawn,	   SHCMD("st -e navi-colors pulsemixer; pkill -RTMIN+10 dwmblocks") },
-	{ Mod4Mask,			XK_c,	   spawn,          SHCMD("st -n navi-code -e nvim") },
+	{ Mod4Mask,			XK_c,	   spawn,          SHCMD("st -n navi-code -e vim") },
 	{ Mod4Mask,			XK_w,	   spawn,	   SHCMD("librewolf") },
 	{ Mod4Mask, 			XK_r,      spawn,          SHCMD("st -n navi-files -e lfv") },
 	{ Mod4Mask,			XK_s,	   spawn,	   SHCMD("st -e navi-colors htop") },

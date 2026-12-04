@@ -62,7 +62,7 @@
 | Super+e | Email (Mutt-Wizard) |
 | Super+m | Music player (ncmpcppv) |
 | Super+v | Volume mixer (pulsemixer) |
-| Super+c | Neovim (NvChad) |
+| Super+c | Vim |
 | Super+w | Librewolf |
 | Super+r | lfv (file manager) |
 | Super+s | htop |
