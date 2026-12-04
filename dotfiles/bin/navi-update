@@ -173,6 +173,8 @@ plan_remove() {
 
 clean_list() { sed 's/#.*//; s/[[:space:]]//g; /^$/d' | sort -u; }
 
+replaces_vim() { [[ " ${PKGS[*]} " == *" gvim "* ]] && pacman -Q vim >/dev/null 2>&1; }
+
 plan_packages() {
 	local p
 	git -C "$REPO" diff --quiet "$BASE" "$TARGET" -- packages.txt && return 0
@@ -251,7 +253,7 @@ summary() {
 		nothing_to_do || printf '\n'
 	fi
 	[ ${#PROGS[@]} -gt 0 ] && row Rebuild "$(IFS=,; printf '%s' "${PROGS[*]}" | sed 's/,/, /g')"
-	[ ${#PKGS[@]} -gt 0 ] && row Packages "${PKGS[*]}"
+	[ ${#PKGS[@]} -gt 0 ] && row Packages "${PKGS[*]}$(replaces_vim && printf ' (replaces vim)')"
 	group Update '' "${UPD[@]}"
 	group New '' "${NEW[@]}"
 	group Remove '' "${DEL[@]}"
@@ -638,11 +640,13 @@ if [ ${#PKGS[@]} -gt 0 ]; then
 	step "Installing ${PKGS[*]}" loud
 	noconfirm=()
 	[ $YES -eq 1 ] && noconfirm=(--noconfirm)
+	replaces_vim && sudo pacman -Rdd --noconfirm vim >/dev/null
 	if sudo pacman -S --needed "${noconfirm[@]}" "${PKGS[@]}"; then
 		step_done ok
 	else
 		step_done fail
 		NOTES+=("Some new packages didn't install: ${PKGS[*]}")
+		command -v vim >/dev/null 2>&1 || sudo pacman -S --needed --noconfirm vim >/dev/null
 	fi
 fi
 

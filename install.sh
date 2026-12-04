@@ -434,6 +434,7 @@ install_packages() {
 	local avail=() p
 	while read -r p; do
 		case $p in ''|'#'*) continue ;; esac
+		[ "$p" = gvim ] && ! pacman -Si gvim >/dev/null 2>&1 && p=vim
 		[ -z "$(pacman -T "$p")" ] && continue
 		if pacman -Si "$p" >/dev/null 2>&1; then
 			avail+=("$p")
@@ -449,12 +450,17 @@ install_packages() {
 		done ;;
 	esac
 
+	if [[ " ${avail[*]} " == *" gvim "* ]] && pacman -Q vim >/dev/null 2>&1; then
+		sudo pacman -Rdd --noconfirm vim
+	fi
+
 	if ! sudo pacman -S --needed --noconfirm "${avail[@]}"; then
 		warn "Batch install failed, trying packages one at a time."
 		for p in "${avail[@]}"; do
 			sudo pacman -S --needed --noconfirm "$p" || MISSING+=("$p")
 		done
 	fi
+	command -v vim >/dev/null 2>&1 || sudo pacman -S --needed --noconfirm vim
 }
 
 setup_services() {

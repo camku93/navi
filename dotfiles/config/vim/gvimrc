@@ -1,0 +1,78 @@
+" ~/.config/vim/gvimrc
+
+set guioptions=c
+set guicursor=a:block-blinkon0
+
+let s:last = []
+
+function! s:Color(n, pal) abort
+	if a:n !~# '^\d\+$'
+		return 'NONE'
+	endif
+	let n = str2nr(a:n)
+	if n < 16
+		return empty(a:pal[n]) ? 'NONE' : a:pal[n]
+	elseif n < 232
+		let n -= 16
+		let lv = [0, 95, 135, 175, 215, 255]
+		return printf('#%02x%02x%02x', lv[n / 36], lv[n / 6 % 6], lv[n % 6])
+	endif
+	let g = 8 + 10 * (n - 232)
+	return printf('#%02x%02x%02x', g, g, g)
+endfunction
+
+function! s:Terminal() abort
+	let lines = filter(systemlist('xrdb -query'), 'v:val =~# "^st\\."')
+	if lines ==# s:last
+		return
+	endif
+	let s:last = lines
+	let st = {}
+	for line in lines
+		let m = matchlist(line, '^st\.\(\w\+\):\s*\(.\{-}\)\s*$')
+		if !empty(m)
+			let st[m[1]] = m[2]
+		endif
+	endfor
+	if has_key(st, 'font')
+		let &guifont = substitute(st.font, ':.*', '', '') . ' ' . matchstr(st.font, 'size=\zs[0-9.]\+')
+	endif
+	if !has_key(st, 'background') || !has_key(st, 'foreground') || &termguicolors
+		return
+	endif
+	let pal = map(range(16), 'get(st, "color" . v:val, "")')
+	let bg = &background
+	set t_Co=256
+	let &t_AF = "\e[38;5;%dm"
+	let &t_AB = "\e[48;5;%dm"
+	if exists('g:colors_name')
+		execute 'colorscheme' g:colors_name
+	else
+		highlight clear
+		if exists('g:syntax_on')
+			syntax reset
+		endif
+	endif
+	for h in hlget()
+		if has_key(h, 'linksto')
+			continue
+		endif
+		let attr = join(keys(get(h, 'cterm', {})), ',')
+		execute 'highlight' h.name 'gui=' . (empty(attr) ? 'NONE' : attr)
+			\ 'guifg=' . s:Color(get(h, 'ctermfg', ''), pal)
+			\ 'guibg=' . s:Color(get(h, 'ctermbg', ''), pal)
+			\ 'guisp=' . s:Color(get(h, 'ctermul', ''), pal)
+	endfor
+	let normal = hlget('Normal')[0]
+	execute 'highlight Normal guifg=' . (has_key(normal, 'ctermfg') ? normal.guifg : st.foreground)
+		\ 'guibg=' . (has_key(normal, 'ctermbg') ? normal.guibg : st.background)
+	let &background = bg
+	execute 'highlight Cursor guifg=' . st.background 'guibg=' . get(st, 'cursorColor', st.foreground)
+endfunction
+
+call s:Terminal()
+
+augroup navi_gvimrc
+	autocmd!
+	autocmd FocusGained * call s:Terminal()
+augroup END

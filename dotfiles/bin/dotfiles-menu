@@ -19,6 +19,7 @@ declare -A configs=(
 	["Shell: zshrc"]="$HOME/.config/navi/zsh/.zshrc"
 	["Shell: tmux"]="$HOME/.config/tmux/tmux.conf"
 	["Editor: vimrc"]="$HOME/.config/vim/vimrc"
+	["Editor: gvimrc"]="$HOME/.config/vim/gvimrc"
 	["Editor: NvChad mappings"]="$HOME/.config/nvim/lua/mappings.lua"
 	["Bar: battery"]="$HOME/.local/bin/sb-battery"
 	["Bar: cpu"]="$HOME/.local/bin/sb-cpu"

@@ -55,7 +55,7 @@ gnome-themes-extra
 zsh
 zsh-autosuggestions
 zsh-syntax-highlighting
-vim
+gvim
 neovim
 ripgrep
 fd
