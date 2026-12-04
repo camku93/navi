@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[ $# -gt 0 ] || exec st -n navi-media -e ncmpcppv
+
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/mpd/mpd.conf
+music=$(sed -n 's/^[[:space:]]*music_directory[[:space:]]*"\(.*\)".*/\1/p' "$conf" 2>/dev/null | head -n 1)
+music=${music:-$HOME/Music}
+case $music in "~"*) music=$HOME${music#"~"} ;; esac
+music=$(realpath -- "$music" 2>/dev/null) || music=$HOME/Music
+
+mpc -q status 2>/dev/null || mpd=down
+first='' outside=()
+for f; do
+	f=$(realpath -- "$f" 2>/dev/null) || continue
+	if [ -n "${mpd:-}" ] || [[ $f != "$music"/* ]]; then
+		outside+=("$f")
+		continue
+	fi
+	rel=${f#"$music"/}
+	mpc ls "$rel" >/dev/null 2>&1 || mpc -q --wait update "$(dirname "$rel")" 2>/dev/null
+	mpc -q add "$rel" 2>/dev/null || { outside+=("$f"); continue; }
+	[ -n "$first" ] || first=$(mpc playlist | wc -l)
+done
+
+if [ -n "$first" ]; then
+	mpc -q play "$first"
+	pgrep -x ncmpcpp >/dev/null || setsid -f st -n navi-media -e ncmpcppv >/dev/null 2>&1
+fi
+
+if [ ${#outside[@]} -gt 0 ]; then
+	notify-send "Music" "ncmpcpp only plays songs in ${music/#$HOME/\~}, so this opens in mpv." 2>/dev/null
+	setsid -f mpv --player-operation-mode=pseudo-gui -- "${outside[@]}" >/dev/null 2>&1
+fi

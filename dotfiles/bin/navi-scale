@@ -3,6 +3,13 @@
 
 file="$HOME/.config/navi/scale"
 
+valid() {
+	case $1 in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	[ "$1" -ge 48 ] && [ "$1" -le 480 ]
+}
+
 detect() {
 	xrandr --query 2>/dev/null | awk '
 		/ connected/ && /[0-9]+mm x [0-9]+mm/ {
@@ -40,13 +47,11 @@ popups() {
 
 apply() {
 	dpi=$(cat "$file" 2>/dev/null)
-	case $dpi in
-	96 | 120 | 144 | 168 | 192) ;;
-	*)
+	if ! valid "$dpi"; then
 		dpi=$(detect)
 		mkdir -p "${file%/*}"
-		printf '%s\n' "$dpi" > "$file" ;;
-	esac
+		printf '%s\n' "$dpi" > "$file"
+	fi
 	printf 'Xft.dpi: %s\nXcursor.theme: Adwaita\nXcursor.size: %s\n' "$dpi" $((dpi / 4)) | xrdb -merge
 	mkdir -p "$HOME/.config/rofi"
 	printf 'configuration {\n\tdpi: %s;\n}\n' "$dpi" > "$HOME/.config/rofi/navi-scale.rasi"
@@ -67,27 +72,28 @@ fi
 
 if [ "$1" = --popups ]; then
 	dpi=$(cat "$file" 2>/dev/null)
-	dpi=${dpi:-96}
+	valid "$dpi" || dpi=96
 	popups
 	exit 0
 fi
 
 current=$(cat "$file" 2>/dev/null)
-choice=$(for d in 96 120 144 168 192; do
-	label="$((d * 100 / 96))%"
+valid "$current" || current=
+choice=$(printf '%s\n' 96 120 144 168 192 216 240 $current | sort -nu | while read -r d; do
+	label="$(((d * 100 + 48) / 96))%"
 	[ "$d" = "$current" ] && label="$label (current)"
 	printf '%s\n' "$label"
 done | rofi -dmenu -i -p "Display scale" -theme ~/.config/rofi/menu.rasi)
-[ -z "$choice" ] && exit 0
-
-case ${choice%%%*} in
-100) dpi=96 ;;
-125) dpi=120 ;;
-150) dpi=144 ;;
-175) dpi=168 ;;
-200) dpi=192 ;;
-*) exit 0 ;;
+case $choice in
+'' | *current*) exit 0 ;;
 esac
+
+percent=${choice%%%*}
+case $percent in
+'' | *[!0-9]*) exit 0 ;;
+esac
+dpi=$(((percent * 96 + 50) / 100))
+valid "$dpi" || exit 0
 
 mkdir -p "${file%/*}"
 printf '%s\n' "$dpi" > "$file"
@@ -96,4 +102,4 @@ pkill -x dunst
 while pgrep -x dunst >/dev/null; do sleep 0.1; done
 dunst >/dev/null 2>&1 &
 sleep 0.3
-notify-send "Display scale" "Set to ${choice%% *}. Log out and back in to apply it everywhere."
+notify-send "Display scale" "Set to ${percent}%. Log out and back in to apply it everywhere."
