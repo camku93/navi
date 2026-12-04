@@ -75,6 +75,7 @@ ffmpeg
 nsxiv
 zathura
 zathura-pdf-mupdf
+zathura-djvu
 mpv
 tmux
 cava

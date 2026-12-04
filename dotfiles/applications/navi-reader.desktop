@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=zathura
+Comment=Opens PDFs and books in zathura, or in LibreWolf when zathura can't
+Exec=navi-reader %F
+Terminal=false
+NoDisplay=true
+MimeType=application/pdf;application/epub+zip;image/vnd.djvu;
+OnlyShowIn=navi;

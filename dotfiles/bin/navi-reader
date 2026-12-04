@@ -1,0 +1,161 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[ $# -gt 0 ] || exec zathura
+
+plugins=$(zathura --version 2>/dev/null)
+can() { grep -q "^(plugin) $1" <<< "$plugins"; }
+
+kind() {
+	case $(file --mime-type -Lb -- "$1" 2>/dev/null) in
+	application/pdf) echo pdf ;;
+	application/epub+zip) echo epub ;;
+	image/vnd.djvu*) echo djvu ;;
+	*)
+		case ${1,,} in
+		*.pdf) echo pdf ;;
+		*.epub) echo epub ;;
+		*.djvu) echo djvu ;;
+		*) echo other ;;
+		esac ;;
+	esac
+}
+
+book() {
+	local dir opf
+	local cache="${XDG_CACHE_HOME:-$HOME/.cache}/navi-reader"
+	dir="$cache/$(realpath -- "$1" | md5sum | cut -c1-12)"
+	find "$cache" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
+	rm -rf "$dir"
+	mkdir -p "$dir"
+	unzip -qq -o -- "$1" -d "$dir" 2>/dev/null
+	opf=$(sed -n "s/.*full-path=[\"']\([^\"']*\)[\"'].*/\1/p" "$dir/META-INF/container.xml" 2>/dev/null | head -n 1)
+	[ -f "$dir/$opf" ] || return 1
+	awk -f - "$dir/$opf" > "$(dirname "$dir/$opf")/navi-book.html" <<'AWK' || return 1
+function attr(tag, name,   m) {
+	if (match(tag, "[ \t\r\n]" name "[ \t\r\n]*=[ \t\r\n]*(\"[^\"]*\"|'[^']*')", m)) {
+		sub("^[^=]*=[ \t\r\n]*", "", m[0])
+		return substr(m[0], 2, length(m[0]) - 2)
+	}
+	return ""
+}
+function decode(s,   out, i, c) {
+	out = ""
+	for (i = 1; i <= length(s); i++) {
+		c = substr(s, i, 1)
+		if (c == "%" && substr(s, i + 1, 2) ~ /^[0-9A-Fa-f][0-9A-Fa-f]$/) {
+			out = out sprintf("%c", strtonum("0x" substr(s, i + 1, 2)))
+			i += 2
+		} else out = out c
+	}
+	return out
+}
+function norm(p,   n, a, out, i, k) {
+	n = split(p, a, "/")
+	k = 0
+	for (i = 1; i <= n; i++) {
+		if (a[i] == "" || a[i] == ".") continue
+		if (a[i] == ".." && k > 0 && out[k] != "..") { k--; continue }
+		out[++k] = a[i]
+	}
+	p = ""
+	for (i = 1; i <= k; i++) p = p (i > 1 ? "/" : "") out[i]
+	return p
+}
+function dirof(p) { return p ~ /\// ? substr(p, 1, match(p, /\/[^\/]*$/) - 1) : "" }
+function esc(s) { gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); return s }
+function relink(body, cdir,   out, m, v, q, file, frag, t, pre) {
+	out = ""
+	while (match(body, /(src|href|xlink:href|poster)[ \t\r\n]*=[ \t\r\n]*("[^"]*"|'[^']*')/, m)) {
+		pre = substr(body, 1, RSTART - 1)
+		t = substr(body, RSTART, RLENGTH)
+		body = substr(body, RSTART + RLENGTH)
+		q = substr(m[2], 1, 1)
+		v = substr(m[2], 2, length(m[2]) - 2)
+		if (v !~ /^[A-Za-z][A-Za-z0-9+.-]*:/ && v !~ /^[\/#]/ && v != "") {
+			file = v; frag = ""
+			if (index(v, "#")) { file = substr(v, 1, index(v, "#") - 1); frag = substr(v, index(v, "#") + 1) }
+			file = norm((cdir == "" ? "" : cdir "/") decode(file))
+			if (file in chap) v = "#" (frag != "" ? frag : chap[file])
+			else v = file (frag != "" ? "#" frag : "")
+			gsub(/"/, "%22", v)
+			t = m[1] "=\"" v "\""
+		}
+		out = out pre t
+	}
+	return out body
+}
+function closetags(s,   out, m, tag) {
+	out = ""
+	while (match(s, /<([A-Za-z][A-Za-z0-9:_-]*)([^<>]*)\/>/, m)) {
+		tag = tolower(m[1])
+		out = out substr(s, 1, RSTART - 1)
+		if (tag ~ /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/) out = out substr(s, RSTART, RLENGTH)
+		else out = out "<" m[1] m[2] "></" m[1] ">"
+		s = substr(s, RSTART + RLENGTH)
+	}
+	return out s
+}
+BEGIN { RS = "^$" }
+{
+	opf = $0
+	base = dirof(FILENAME)
+	title = "Book"
+	if (match(opf, /<dc:title[^>]*>([^<]*)</, m)) title = m[1]
+	rest = opf
+	while (match(rest, /<item[ \t\r\n][^>]*>/)) {
+		t = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
+		id = attr(t, "id"); href[id] = norm(decode(attr(t, "href"))); type[id] = attr(t, "media-type")
+		if (type[id] == "text/css") css[++ncss] = href[id]
+	}
+	rest = opf
+	while (match(rest, /<itemref[ \t\r\n][^>]*>/)) {
+		t = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
+		id = attr(t, "idref")
+		if (!(id in href) || type[id] !~ /html/) continue
+		order[++n] = href[id]
+		chap[href[id]] = "navi-ch" n
+	}
+	printf "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>%s</title>\n", esc(title)
+	for (i = 1; i <= ncss; i++) printf "<link rel=\"stylesheet\" href=\"%s\">\n", css[i]
+	print "<style>body{max-width:44em;margin:2em auto;padding:0 1em;line-height:1.5}img,svg,video{max-width:100%;height:auto}</style>\n</head>\n<body>"
+	for (i = 1; i <= n; i++) {
+		page = ""
+		f = base "/" order[i]
+		if ((getline page < f) <= 0) continue
+		close(f)
+		if (match(page, /<body[^>]*>/)) page = substr(page, RSTART + RLENGTH)
+		e = 0
+		while (match(substr(page, e + 1), /<\/body>/)) e += RSTART + 6
+		if (e) page = substr(page, 1, e - 7)
+		printf "<section id=\"%s\">\n%s\n</section>\n", chap[order[i]], relink(closetags(page), dirof(order[i]))
+	}
+	print "</body>\n</html>"
+}
+AWK
+	printf '%s' "$(dirname "$dir/$opf")/navi-book.html"
+}
+
+fallback=0
+for f; do
+	t=$(kind "$f")
+	case $t in
+	pdf) can pdf && { setsid -f zathura -- "$f"; continue; } ;;
+	epub) can pdf-mupdf && { setsid -f zathura -- "$f"; continue; } ;;
+	djvu) can djvu && { setsid -f zathura -- "$f"; continue; } ;;
+	*) setsid -f zathura -- "$f"; continue ;;
+	esac
+	case $t in
+	pdf) setsid -f librewolf "$(realpath -- "$f")"; fallback=1 ;;
+	epub)
+		if page=$(book "$f"); then
+			setsid -f librewolf "$page"; fallback=1
+		else
+			notify-send -u critical "Can't open ${f##*/}" "zathura can't open books right now, and this one couldn't be unpacked."
+		fi ;;
+	djvu) notify-send -u critical "Can't open ${f##*/}" "zathura can't open DjVu files right now. Updating the system (Super+u) usually fixes it." ;;
+	esac
+done
+
+[ $fallback -eq 1 ] && notify-send "Opened in LibreWolf" "zathura can't open this right now. Updating the system (Super+u) usually fixes it."
+exit 0

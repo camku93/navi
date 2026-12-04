@@ -1,7 +1,7 @@
 [Default Applications]
-application/pdf=org.pwmt.zathura-pdf-mupdf.desktop
-application/epub+zip=org.pwmt.zathura-pdf-mupdf.desktop
-image/vnd.djvu=org.pwmt.zathura-pdf-mupdf.desktop
+application/pdf=navi-reader.desktop
+application/epub+zip=navi-reader.desktop
+image/vnd.djvu=navi-reader.desktop
 image/png=nsxiv-folder.desktop
 image/jpeg=nsxiv-folder.desktop
 image/gif=nsxiv-folder.desktop
