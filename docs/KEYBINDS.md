@@ -8,7 +8,7 @@
 | Super+Tab | Focus next window |
 | Super+z | Zoom (swap focused window into master) |
 | Super+Shift+j / Super+Shift+k | Move focused window down / up the stack |
-| Super+Shift+c | Close focused window |
+| Super+q | Close focused window |
 | Super+Shift+space | Toggle floating for focused window |
 | Super+Shift+f | Toggle fullscreen for focused window |
 | Super+i / Super+d | More / fewer windows in master area |
@@ -18,7 +18,7 @@
 
 | Key | Action |
 | --- | --- |
-| Super+t | Tile layout |
+| Super+t | Tile layout (again: back to normal) |
 | Super+Shift+t | Centered master layout |
 | Super+f | Floating layout |
 | Super+Shift+m | Monocle layout |

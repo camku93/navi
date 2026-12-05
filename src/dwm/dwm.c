@@ -229,6 +229,7 @@ static void setclientstate(Client *c, long state);
 static void setfocus(Client *c);
 static void setfullscreen(Client *c, int fullscreen);
 static void togglefullscr(const Arg *arg);
+static void resetlayout(const Arg *arg);
 static void setlayout(const Arg *arg);
 static void shiftview(const Arg *arg);
 static void setmfact(const Arg *arg);
@@ -1927,6 +1928,18 @@ setlayout(const Arg *arg)
 		arrange(selmon);
 	else
 		drawbar(selmon);
+}
+
+void
+resetlayout(const Arg *arg)
+{
+	if (arg->v != selmon->lt[selmon->sellt]) {
+		setlayout(arg);
+		return;
+	}
+	selmon->nmaster = nmaster;
+	selmon->mfact = mfact;
+	arrange(selmon);
 }
 
 /* arg > 1.0 will set mfact absolutely */
