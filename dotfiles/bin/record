@@ -71,7 +71,7 @@ mic_source() {
 }
 
 start() {
-	local screen="" webcam="" mic="" desktop="" args inputs=0 video="" audio=() dir ext name cam preview="" src
+	local screen="" webcam="" mic="" desktop="" args inputs=0 video="" audio=() dir ext name cam preview="" src tags what
 
 	ticked Screen && screen=1
 	ticked Webcam && webcam=1
@@ -90,7 +90,6 @@ start() {
 		size=$(xrandr | awk '/current/ {gsub(",", "", $10); print $8 "x" $10; exit}')
 		args+=(-f x11grab -framerate 30 -video_size "$size" -i "$DISPLAY")
 		video=$inputs; inputs=$((inputs + 1))
-		dir="$HOME/Videos/Screen Recordings"
 	elif [ -n "$webcam" ]; then
 		if ! cam=$(navi-devices --webcam); then
 			notify-send "Recording" "No webcam found."
@@ -103,9 +102,6 @@ start() {
 		fi
 		args+=(-f v4l2 -i "$cam")
 		video=$inputs; inputs=$((inputs + 1))
-		dir="$HOME/Videos/Webcam Recordings"
-	else
-		dir="$HOME/Music/Audio Recordings"
 	fi
 
 	if [ -n "$mic" ]; then
@@ -137,8 +133,15 @@ start() {
 
 	ext=mkv
 	[ -z "$video" ] && ext=m4a
+	tags=()
+	[ -n "$screen" ] && tags+=(screen)
+	[ -n "$webcam" ] && tags+=(webcam)
+	[ -n "$mic" ] && tags+=(mic)
+	[ -n "$desktop" ] && tags+=("desktop sound")
+	dir="$HOME/Recordings"
 	mkdir -p "$dir" "$state"
-	name="$dir/$(date +%F_%H-%M-%S).$ext"
+	what=$(printf '%s, ' "${tags[@]}")
+	name="$dir/$(date +%F_%H-%M-%S) ${what%, }.$ext"
 
 	if [ -z "$screen" ] && [ -n "$preview" ]; then
 		local view=(--title=webcam-preview --ontop --no-border --geometry=320x240-20-20)
