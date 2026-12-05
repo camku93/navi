@@ -1,0 +1,85 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+saved="$HOME/.config/navi/webcam"
+menu="$HOME/.config/rofi/menu.rasi"
+
+webcams() {
+	local d
+	for d in /sys/class/video4linux/video*; do
+		[ "$(cat "$d/index" 2>/dev/null)" = 0 ] || continue
+		case $(cat "$d/name" 2>/dev/null) in
+		*"IR Camera"* | *Infrared*) continue ;;
+		esac
+		printf '/dev/%s\t%s\n' "${d##*/}" "$(cat "$d/name")"
+	done
+}
+
+webcam() {
+	local list want path
+	list=$(webcams)
+	[ -n "$list" ] || return 1
+	want=$(cat "$saved" 2>/dev/null)
+	path=$(awk -F '\t' -v w="$want" '$2 == w {print $1; exit}' <<< "$list")
+	[ -n "$path" ] || path=$(head -n 1 <<< "$list" | cut -f 1)
+	echo "$path"
+}
+
+mics() {
+	LC_ALL=C timeout 3 pactl list sources 2>/dev/null | awk '
+		/^Source #/ { name = ""; desc = "" }
+		/^\tName: / { sub(/^\tName: /, ""); name = $0 }
+		/^\tDescription: / {
+			sub(/^\tDescription: /, ""); desc = $0
+			if (name !~ /\.monitor$/) printf "%s\t%s\n", name, desc
+		}'
+}
+
+if [ "$1" = --webcam ]; then
+	webcam
+	exit
+fi
+
+current_mic=$(timeout 3 pactl get-default-source 2>/dev/null)
+current_cam=$(webcam)
+mic_list=$(mics)
+cam_list=$(webcams)
+
+rows=() actions=()
+if [ -n "$mic_list" ]; then
+	while IFS=$'\t' read -r name desc; do
+		row="Microphone: $desc"
+		[ "$name" = "$current_mic" ] && row="$row (current)"
+		rows+=("$row") actions+=("mic	$name	$desc")
+	done <<< "$mic_list"
+else
+	rows+=("No microphone found") actions+=("")
+fi
+if [ -n "$cam_list" ]; then
+	while IFS=$'\t' read -r path name; do
+		row="Webcam: $name"
+		[ "$path" = "$current_cam" ] && row="$row (current)"
+		rows+=("$row") actions+=("cam	$path	$name")
+	done <<< "$cam_list"
+else
+	rows+=("No webcam found") actions+=("")
+fi
+
+pick=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -no-custom -format i -p Devices -theme "$menu") || exit 0
+IFS=$'\t' read -r kind id label <<< "${actions[$pick]}"
+
+case $kind in
+mic)
+	pactl set-default-source "$id" && notify-send "Microphone" "$label" ;;
+cam)
+	mkdir -p "${saved%/*}"
+	printf '%s\n' "$label" > "$saved"
+	notify-send "Webcam" "$label"
+	if [ ! -d "${XDG_RUNTIME_DIR:-/tmp}/navi-record" ]; then
+		if pgrep -f "mpv.*--title=webcam-tiled" >/dev/null; then
+			webcam-toggle; sleep 0.5; webcam-toggle tile
+		elif pgrep -f "mpv.*--title=webcam-preview" >/dev/null; then
+			webcam-toggle; sleep 0.5; webcam-toggle
+		fi
+	fi ;;
+esac

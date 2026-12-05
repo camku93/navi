@@ -91,10 +91,8 @@
 | Super+Ctrl+F7 | Programs dark / light mode |
 | Super+Alt+F7 | Programs to start at login |
 | Super+F8 | Bluetooth (bluetui) |
-| Super+F9 | Toggle microphone recording |
-| Super+Shift+F9 | Toggle desktop audio recording |
-| Super+F10 | Toggle screen recording |
-| Super+Shift+F10 | Toggle webcam recording |
+| Super+F9 | Record, or stop recording |
+| Super+F10 | Pick your microphone and webcam |
 | Super+F11 | Toggle webcam preview (floating) |
 | Super+Shift+F11 | Toggle webcam preview (tiled) |
 | Super+F12 | Keyboard layout |

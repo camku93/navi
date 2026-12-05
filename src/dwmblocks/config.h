@@ -1,5 +1,6 @@
 static const Block blocks[] = {
 	/* icon	command		interval	signal */
+	{ "",	"sb-recording",	1,		22 },
 	{ "",	"sb-music",	10,		11 },
 	/* { "",	"sb-cpu",	10,		18 }, */
 	{ "",	"sb-dnd",	0,		21 },

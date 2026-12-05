@@ -1,0 +1,211 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+state="${XDG_RUNTIME_DIR:-/tmp}/navi-record"
+saved="$HOME/.config/navi/record"
+menu="$HOME/.config/rofi/menu.rasi"
+items=(Screen Webcam Microphone "Desktop sound")
+preview_pattern="mpv.*--title=webcam-(preview|tiled)"
+
+recording() { [ -f "$state/pid" ] && kill -0 "$(cat "$state/pid")" 2>/dev/null; }
+bar() { pkill -RTMIN+22 dwmblocks 2>/dev/null; }
+
+preview_mode() {
+	if pgrep -f "mpv.*--title=webcam-tiled" >/dev/null; then echo tile
+	elif pgrep -f "mpv.*--title=webcam-preview" >/dev/null; then echo float
+	fi
+}
+
+stop() {
+	local pid file preview open=""
+	pid=$(cat "$state/pid" 2>/dev/null)
+	file=$(cat "$state/file" 2>/dev/null)
+	preview=$(cat "$state/preview" 2>/dev/null)
+	pgrep -f "$preview_pattern" >/dev/null && open=1
+	if [ -n "$pid" ]; then
+		kill -INT "$pid" 2>/dev/null
+		for _ in $(seq 50); do
+			kill -0 "$pid" 2>/dev/null || break
+			sleep 0.2
+		done
+		kill "$pid" 2>/dev/null
+	fi
+	rm -rf "$state"
+	case $preview in
+	opened) pkill -f "$preview_pattern" ;;
+	float | tile)
+		if [ -n "$open" ]; then
+			pkill -f "$preview_pattern"
+			sleep 0.5
+			if [ "$preview" = tile ]; then webcam-toggle tile; else webcam-toggle; fi
+		fi ;;
+	esac
+	bar
+	[ -n "$file" ] && notify-send "Recording saved" "${file/#$HOME/\~}"
+}
+
+ticked() { grep -qxF "$1" "$saved" 2>/dev/null; }
+
+describe() {
+	local video="" sound=""
+	if ticked Screen && ticked Webcam; then video="Screen and webcam"
+	elif ticked Screen; then video=Screen
+	elif ticked Webcam; then video=Webcam
+	fi
+	ticked Microphone && sound=microphone
+	ticked "Desktop sound" && sound=${sound:+$sound and }"desktop sound"
+	if [ -n "$video" ]; then
+		echo "$video${sound:+ with $sound}"
+	else
+		echo "${sound^}"
+	fi
+}
+
+mic_source() {
+	local src
+	src=$(timeout 3 pactl get-default-source 2>/dev/null)
+	case $src in
+	"" | *.monitor) src=$(timeout 3 pactl list short sources 2>/dev/null | awk '$2 !~ /\.monitor$/ {print $2; exit}') ;;
+	esac
+	echo "$src"
+}
+
+start() {
+	local screen="" webcam="" mic="" desktop="" args inputs=0 video="" audio=() dir ext name cam preview="" src
+
+	ticked Screen && screen=1
+	ticked Webcam && webcam=1
+	ticked Microphone && mic=1
+	ticked "Desktop sound" && desktop=1
+
+	args=(-nostdin -loglevel error)
+
+	if [ -n "$screen" ]; then
+		if [ -n "$webcam" ] && [ -z "$(preview_mode)" ]; then
+			if webcam-toggle; then
+				preview=opened
+				sleep 1
+			fi
+		fi
+		size=$(xrandr | awk '/current/ {gsub(",", "", $10); print $8 "x" $10; exit}')
+		args+=(-thread_queue_size 1024 -f x11grab -framerate 30 -video_size "$size" -i "$DISPLAY")
+		video=$inputs; inputs=$((inputs + 1))
+		dir="$HOME/Videos/Screen Recordings"
+	elif [ -n "$webcam" ]; then
+		if ! cam=$(navi-devices --webcam); then
+			notify-send -u critical "Recording" "No webcam found."
+			exit 1
+		fi
+		preview=$(preview_mode)
+		if [ -n "$preview" ]; then
+			pkill -f "$preview_pattern"
+			sleep 0.5
+		fi
+		args+=(-thread_queue_size 1024 -f v4l2 -i "$cam")
+		video=$inputs; inputs=$((inputs + 1))
+		dir="$HOME/Videos/Webcam Recordings"
+	else
+		dir="$HOME/Music/Audio Recordings"
+	fi
+
+	if [ -n "$mic" ]; then
+		src=$(mic_source)
+		if [ -n "$src" ]; then
+			args+=(-thread_queue_size 1024 -f pulse -i "$src")
+		else
+			args+=(-thread_queue_size 1024 -f alsa -i default)
+		fi
+		audio+=("$inputs"); inputs=$((inputs + 1))
+	fi
+	if [ -n "$desktop" ]; then
+		src=$(timeout 3 pactl get-default-sink 2>/dev/null)
+		if [ -z "$src" ]; then
+			notify-send -u critical "Recording" "Couldn't find the desktop's sound output."
+			exit 1
+		fi
+		args+=(-thread_queue_size 1024 -f pulse -i "$src.monitor")
+		audio+=("$inputs"); inputs=$((inputs + 1))
+	fi
+
+	[ -n "$video" ] && args+=(-map "$video:v" -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p)
+	if [ ${#audio[@]} -eq 2 ]; then
+		args+=(-filter_complex "[${audio[0]}:a][${audio[1]}:a]amix=inputs=2:duration=longest:normalize=0[a]" -map "[a]")
+	elif [ ${#audio[@]} -eq 1 ]; then
+		args+=(-map "${audio[0]}:a")
+	fi
+	[ ${#audio[@]} -gt 0 ] && args+=(-c:a aac -b:a 192k)
+
+	ext=mkv
+	[ -z "$video" ] && ext=m4a
+	mkdir -p "$dir" "$state"
+	name="$dir/$(date +%F_%H-%M-%S).$ext"
+
+	if [ -z "$screen" ] && [ -n "$preview" ]; then
+		local view=(--title=webcam-preview --ontop --no-border --geometry=320x240-20-20)
+		[ "$preview" = tile ] && view=(--title=webcam-tiled)
+		args+=(-tune zerolatency -flags +global_header -f tee "[f=matroska]$name|[f=nut:select=v:onfail=ignore]pipe:1")
+		ffmpeg "${args[@]}" 2>"$state/log" > >(exec mpv --profile=low-latency --untimed --really-quiet "${view[@]}" - >/dev/null 2>&1) &
+	else
+		ffmpeg "${args[@]}" "$name" 2>"$state/log" &
+	fi
+	echo $! > "$state/pid"
+	disown
+	echo "$name" > "$state/file"
+	echo "$preview" > "$state/preview"
+	[ -z "$screen" ] && [ -n "$webcam" ] && : > "$state/camera"
+	date +%s > "$state/start"
+
+	sleep 1
+	if recording; then
+		bar
+		notify-send "Recording" "$(describe). Press Super+F9 to stop."
+	else
+		notify-send -u critical "Recording" "Couldn't start: $(tail -n 1 "$state/log" 2>/dev/null)"
+		[ "$preview" = opened ] && pkill -f "$preview_pattern"
+		rm -rf "$state"
+		rm -f "$name"
+	fi
+}
+
+checklist() {
+	local row=1 pick lines i
+	[ -f "$saved" ] || { mkdir -p "${saved%/*}"; printf 'Screen\nMicrophone\n' > "$saved"; }
+	while :; do
+		lines=("Start recording")
+		for i in "${items[@]}"; do
+			if ticked "$i"; then lines+=("[x] $i"); else lines+=("[ ] $i"); fi
+		done
+		lines+=("Change microphone or webcam")
+		pick=$(printf '%s\n' "${lines[@]}" | rofi -dmenu -i -no-custom -format i -selected-row "$row" -p Record -theme "$menu") || exit 0
+		case $pick in
+		0)
+			if [ -s "$saved" ]; then
+				start
+				return
+			fi
+			notify-send "Recording" "Tick something to record first."
+			row=1 ;;
+		$((${#lines[@]} - 1)))
+			navi-devices
+			row=$pick ;;
+		*)
+			i=${items[$((pick - 1))]}
+			if ticked "$i"; then
+				grep -vxF "$i" "$saved" > "$saved.new"
+				mv "$saved.new" "$saved"
+			else
+				echo "$i" >> "$saved"
+			fi
+			row=$pick ;;
+		esac
+	done
+}
+
+if recording; then
+	stop
+elif [ "$1" = stop ]; then
+	rm -rf "$state"
+	bar
+else
+	checklist
+fi
