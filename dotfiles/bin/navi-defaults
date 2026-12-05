@@ -86,7 +86,7 @@ old_list_warning() {
 	[ -f "$old" ] || return 0
 	local msg="Your old ${old/#$HOME/\~} overrides these choices. Delete it to use them."
 	printf '%s\n' "$msg" >&2
-	command -v notify-send >/dev/null && notify-send -u critical "Default programs" "$msg" 2>/dev/null
+	command -v notify-send >/dev/null && notify-send "Default programs" "$msg" 2>/dev/null
 	return 0
 }
 

@@ -118,7 +118,7 @@ if have distrobox; then
 	run "Distrobox containers" distrobox upgrade --all
 fi
 
-if have nvim && [ -d "$HOME/.config/nvim" ]; then
+if have nvim && [ -f "$HOME/.config/nvim/lua/chadrc.lua" ]; then
 	run "Neovim plugins" nvim --headless "+Lazy! sync" +qa
 fi
 
