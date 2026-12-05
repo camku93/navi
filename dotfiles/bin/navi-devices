@@ -40,6 +40,8 @@ if [ "$1" = --webcam ]; then
 	exit
 fi
 
+esc() { local t=${1//&/&amp;}; t=${t//</&lt;}; printf '%s' "${t//>/&gt;}"; }
+current="<span alpha='50%'>(current)</span>"
 current_mic=$(timeout 3 pactl get-default-source 2>/dev/null)
 current_cam=$(webcam)
 mic_list=$(mics)
@@ -48,8 +50,8 @@ cam_list=$(webcams)
 rows=() actions=()
 if [ -n "$mic_list" ]; then
 	while IFS=$'\t' read -r name desc; do
-		row="Microphone: $desc"
-		[ "$name" = "$current_mic" ] && row="$row (current)"
+		row="Microphone: $(esc "$desc")"
+		[ "$name" = "$current_mic" ] && row="$row $current"
 		rows+=("$row") actions+=("mic	$name	$desc")
 	done <<< "$mic_list"
 else
@@ -57,15 +59,15 @@ else
 fi
 if [ -n "$cam_list" ]; then
 	while IFS=$'\t' read -r path name; do
-		row="Webcam: $name"
-		[ "$path" = "$current_cam" ] && row="$row (current)"
+		row="Webcam: $(esc "$name")"
+		[ "$path" = "$current_cam" ] && row="$row $current"
 		rows+=("$row") actions+=("cam	$path	$name")
 	done <<< "$cam_list"
 else
 	rows+=("No webcam found") actions+=("")
 fi
 
-pick=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -no-custom -format i -p Devices -theme "$menu") || exit 0
+pick=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -no-custom -markup-rows -format i -p Devices -theme "$menu") || exit 0
 IFS=$'\t' read -r kind id label <<< "${actions[$pick]}"
 
 case $kind in

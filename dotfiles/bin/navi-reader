@@ -151,11 +151,11 @@ for f; do
 		if page=$(book "$f"); then
 			setsid -f librewolf "$page"; fallback=1
 		else
-			notify-send -u critical "Can't open ${f##*/}" "zathura can't open books right now, and this one couldn't be unpacked."
+			notify-send "Can't open ${f##*/}" "zathura can't open books right now, and this one couldn't be unpacked."
 		fi ;;
-	djvu) notify-send -u critical "Can't open ${f##*/}" "zathura can't open DjVu files right now. Updating the system (Super+u) usually fixes it." ;;
+	djvu) notify-send "Can't open ${f##*/}" "zathura can't open DjVu files right now. Updating the system usually fixes it." ;;
 	esac
 done
 
-[ $fallback -eq 1 ] && notify-send "Opened in LibreWolf" "zathura can't open this right now. Updating the system (Super+u) usually fixes it."
+[ $fallback -eq 1 ] && notify-send "Opened in LibreWolf" "zathura can't open this right now. Updating the system usually fixes it."
 exit 0

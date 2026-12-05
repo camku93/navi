@@ -88,12 +88,12 @@ start() {
 			fi
 		fi
 		size=$(xrandr | awk '/current/ {gsub(",", "", $10); print $8 "x" $10; exit}')
-		args+=(-thread_queue_size 1024 -f x11grab -framerate 30 -video_size "$size" -i "$DISPLAY")
+		args+=(-f x11grab -framerate 30 -video_size "$size" -i "$DISPLAY")
 		video=$inputs; inputs=$((inputs + 1))
 		dir="$HOME/Videos/Screen Recordings"
 	elif [ -n "$webcam" ]; then
 		if ! cam=$(navi-devices --webcam); then
-			notify-send -u critical "Recording" "No webcam found."
+			notify-send "Recording" "No webcam found."
 			exit 1
 		fi
 		preview=$(preview_mode)
@@ -101,7 +101,7 @@ start() {
 			pkill -f "$preview_pattern"
 			sleep 0.5
 		fi
-		args+=(-thread_queue_size 1024 -f v4l2 -i "$cam")
+		args+=(-f v4l2 -i "$cam")
 		video=$inputs; inputs=$((inputs + 1))
 		dir="$HOME/Videos/Webcam Recordings"
 	else
@@ -111,19 +111,19 @@ start() {
 	if [ -n "$mic" ]; then
 		src=$(mic_source)
 		if [ -n "$src" ]; then
-			args+=(-thread_queue_size 1024 -f pulse -i "$src")
+			args+=(-f pulse -i "$src")
 		else
-			args+=(-thread_queue_size 1024 -f alsa -i default)
+			args+=(-f alsa -i default)
 		fi
 		audio+=("$inputs"); inputs=$((inputs + 1))
 	fi
 	if [ -n "$desktop" ]; then
 		src=$(timeout 3 pactl get-default-sink 2>/dev/null)
 		if [ -z "$src" ]; then
-			notify-send -u critical "Recording" "Couldn't find the desktop's sound output."
+			notify-send "Recording" "Couldn't find the desktop's sound output."
 			exit 1
 		fi
-		args+=(-thread_queue_size 1024 -f pulse -i "$src.monitor")
+		args+=(-f pulse -i "$src.monitor")
 		audio+=("$inputs"); inputs=$((inputs + 1))
 	fi
 
@@ -160,7 +160,9 @@ start() {
 		bar
 		notify-send "Recording" "$(describe). Press Super+F9 to stop."
 	else
-		notify-send -u critical "Recording" "Couldn't start: $(tail -n 1 "$state/log" 2>/dev/null)"
+		mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+		cp "$state/log" "${XDG_CACHE_HOME:-$HOME/.cache}/navi-record.log" 2>/dev/null
+		notify-send "Recording" "Couldn't start: $(head -n 1 "$state/log" 2>/dev/null)"
 		[ "$preview" = opened ] && pkill -f "$preview_pattern"
 		rm -rf "$state"
 		rm -f "$name"
