@@ -37,6 +37,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
 #include <X11/Xlib.h>
+#include <X11/XKBlib.h>
 #include <X11/Xproto.h>
 #include <X11/Xutil.h>
 #ifdef XINERAMA
@@ -202,6 +203,7 @@ static void grabbuttons(Client *c, int focused);
 static void grabkeys(void);
 static void incnmaster(const Arg *arg);
 static void keypress(XEvent *e);
+static void keyrelease(XEvent *e);
 static void killclient(const Arg *arg);
 static void manage(Window w, XWindowAttributes *wa);
 static void mappingnotify(XEvent *e);
@@ -230,6 +232,7 @@ static void setfocus(Client *c);
 static void setfullscreen(Client *c, int fullscreen);
 static void togglefullscr(const Arg *arg);
 static void resetlayout(const Arg *arg);
+static void peektag(const Arg *arg);
 static void setlayout(const Arg *arg);
 static void shiftview(const Arg *arg);
 static void setmfact(const Arg *arg);
@@ -309,6 +312,7 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 	[Expose] = expose,
 	[FocusIn] = focusin,
 	[KeyPress] = keypress,
+	[KeyRelease] = keyrelease,
 	[MappingNotify] = mappingnotify,
 	[MapRequest] = maprequest,
 	[MotionNotify] = motionnotify,
@@ -324,6 +328,7 @@ static Drw *drw;
 static Monitor *mons, *selmon;
 static Window root, wmcheckwin;
 static int previewhidden = 0;
+static unsigned int peekkey = 0;
 static int usetagicons = 0;
 static Atom wmpidatom;
 static unsigned int launchid = 1;
@@ -1339,8 +1344,20 @@ keypress(XEvent *e)
 	for (i = 0; i < LENGTH(keys); i++)
 		if (keysym == keys[i].keysym
 		&& CLEANMASK(keys[i].mod) == CLEANMASK(ev->state)
-		&& keys[i].func)
+		&& keys[i].func) {
+			if (keys[i].func == peektag)
+				peekkey = ev->keycode;
 			keys[i].func(&(keys[i].arg));
+		}
+}
+
+void
+keyrelease(XEvent *e)
+{
+	if (!peekkey || e->xkey.keycode != peekkey)
+		return;
+	peekkey = 0;
+	hidetagpreview(selmon);
 }
 
 void
@@ -1931,6 +1948,16 @@ setlayout(const Arg *arg)
 }
 
 void
+peektag(const Arg *arg)
+{
+	int i;
+
+	for (i = 0; i < (int)LENGTH(tags) && !(arg->ui & 1 << i); i++);
+	if (i < (int)LENGTH(tags))
+		showtagpreview(selmon, i);
+}
+
+void
 resetlayout(const Arg *arg)
 {
 	if (arg->v != selmon->lt[selmon->sellt]) {
@@ -2035,6 +2062,7 @@ setup(void)
 		|LeaveWindowMask|StructureNotifyMask|PropertyChangeMask;
 	XChangeWindowAttributes(dpy, root, CWEventMask|CWCursor, &wa);
 	XSelectInput(dpy, root, wa.event_mask);
+	XkbSetDetectableAutoRepeat(dpy, True, NULL);
 	grabkeys();
 	focus(NULL);
 }

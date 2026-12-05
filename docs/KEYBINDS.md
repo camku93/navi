@@ -36,6 +36,7 @@
 | Super+Ctrl+1-9 | Toggle view of tag N |
 | Super+Shift+1-9 | Send window to tag N |
 | Super+Ctrl+Shift+1-9 | Toggle window on tag N |
+| Super+Alt+1-9 | Hold to peek at tag N |
 | Super+0 | View all tags |
 | Super+Shift+0 | Send window to all tags |
 
