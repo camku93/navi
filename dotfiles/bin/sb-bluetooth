@@ -1,7 +1,7 @@
 #!/bin/bash
 
 case $BLOCK_BUTTON in
-	1) { "$TERMINAL" -e navi-colors bluetui; pkill -RTMIN+20 dwmblocks; } >/dev/null 2>&1 & ;;
+	1) { navi-bluetooth; pkill -RTMIN+20 dwmblocks; } >/dev/null 2>&1 & ;;
 	2)
 		devices=$(timeout 3 bluetoothctl devices Connected 2>/dev/null | cut -d' ' -f3-)
 		notify-send "Bluetooth" "${devices:-Nothing connected}" ;;

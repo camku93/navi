@@ -182,7 +182,7 @@ static const Key keys[] = {
 	{ Mod4Mask,			XK_u,	   spawn,	   SHCMD("st -e sys-update") },
         { Mod4Mask|ShiftMask,           XK_u,      spawn,        SHCMD("st -e navi-update") },
 	{ Mod4Mask,			XK_n,	   spawn,          SHCMD("st -e navi-colors nmtui") },
-	{ Mod4Mask,			XK_F8,	   spawn,          SHCMD("st -e navi-colors bluetui; pkill -RTMIN+20 dwmblocks") },
+	{ Mod4Mask,			XK_F8,	   spawn,          SHCMD("navi-bluetooth; pkill -RTMIN+20 dwmblocks") },
 	{ Mod4Mask|ShiftMask,		XK_F6,	   spawn,          SHCMD("night-light") },
 	{ Mod4Mask,			XK_grave,  spawn,          SHCMD("dunstctl history-pop") },
 	{ Mod4Mask|ShiftMask,		XK_grave,  spawn,          SHCMD("dunstctl close-all") },

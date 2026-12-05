@@ -76,14 +76,25 @@ need_root() {
 }
 show() { case $1 in "$HOME" | "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 
+checks_off() {
+	mkdir -p "$CONF"
+	printf 'off\n' > "$CONF/navi-checks"
+	pkill -RTMIN+17 dwmblocks
+	good "Navi won't check for updates anymore. Super+Shift+u still updates whenever you want."
+	quiet "To turn reminders back on: navi-update --checks on"
+}
+
 usage() {
 	cat <<EOF
 Usage: navi-update [-n] [-y]
        navi-update --undo
+       navi-update --checks on|off
 
   -n, --dry-run   show what would change, then stop
   -y, --yes       update without asking
   --undo          put back the last update
+  --checks off    stop checking for Navi updates in the background
+  --checks on     check again (every hour, with a popup and a bar icon)
 EOF
 }
 
@@ -92,6 +103,16 @@ while [ $# -gt 0 ]; do
 	-n | --dry-run) MODE=dry ;;
 	-y | --yes) YES=1 ;;
 	--undo) MODE=undo ;;
+	--checks)
+		case ${2:-} in
+		off) checks_off; exit 0 ;;
+		on)
+			rm -f "$CONF/navi-checks"
+			pkill -RTMIN+17 dwmblocks
+			good "Navi will check for updates again, every hour."
+			exit 0 ;;
+		*) usage >&2; exit 1 ;;
+		esac ;;
 	-h | --help) usage; exit 0 ;;
 	*) usage >&2; exit 1 ;;
 	esac
@@ -281,11 +302,13 @@ details() {
 confirm() {
 	[ $YES -eq 1 ] && return 0
 	[ -t 0 ] || die "Run navi-update in a terminal, or use -y."
+	quiet "  d: show every change   s: stop reminding me about Navi updates"
 	while :; do
-		ask "$1 [Y/n/d]"
+		ask "$1 [Y/n/d/s]"
 		case $REPLY in
 		[Nn]*) return 1 ;;
 		[Dd]*) "$2" ;;
+		[Ss]*) checks_off; pause; exit 0 ;;
 		*) return 0 ;;
 		esac
 	done

@@ -115,12 +115,13 @@ reset_default() {
 label() {
 	local id=$1 name=$2 cur=$3 dup=$4
 	[ "$dup" -gt 1 ] && name="$name (${id%.desktop})"
-	[ "$id" = "$cur" ] && name="$name  (current)"
+	name=$(printf '%s' "$name" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
+	[ "$id" = "$cur" ] && name="$name <span alpha='50%'>(current)</span>"
 	printf '%s' "$name"
 }
 
 menu() {
-	local cat line id name cur pick ids=() labels=() i n
+	local cat line id name cur pick ids=() labels=() i n row=0
 	cat=$(printf '%s\n' "${CATEGORIES[@]}" | rofi -dmenu -i -no-custom -p "Default for" -theme "$MENU") || exit 0
 	[ -n "$cat" ] || exit 0
 	cur=$(current "$cat")
@@ -135,13 +136,14 @@ menu() {
 			n=0
 			for name in "${labels[@]}"; do [ "$name" = "${labels[$i]}" ] && n=$((n + 1)); done
 			label "${ids[$i]}" "${labels[$i]}" "$cur" "$n"
+			[ "${ids[$i]}" = "$cur" ] && row=$i
 			printf '\n'
 		done
 		printf "Navi's default\n"
 	} > "${TMPDIR:-/tmp}/navi-defaults.$$"
 
-	pick=$(rofi -dmenu -i -no-custom -format i -p "$cat" -theme "$MENU" \
-		-select "(current)" < "${TMPDIR:-/tmp}/navi-defaults.$$")
+	pick=$(rofi -dmenu -i -no-custom -markup-rows -format i -p "$cat" -theme "$MENU" \
+		-selected-row "$row" < "${TMPDIR:-/tmp}/navi-defaults.$$")
 	rm -f "${TMPDIR:-/tmp}/navi-defaults.$$"
 	[ -n "$pick" ] || exit 0
 

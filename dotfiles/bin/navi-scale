@@ -81,9 +81,9 @@ current=$(cat "$file" 2>/dev/null)
 valid "$current" || current=
 choice=$(printf '%s\n' 96 120 144 168 192 216 240 $current | sort -nu | while read -r d; do
 	label="$(((d * 100 + 48) / 96))%"
-	[ "$d" = "$current" ] && label="$label (current)"
+	[ "$d" = "$current" ] && label="$label <span alpha='50%'>(current)</span>"
 	printf '%s\n' "$label"
-done | rofi -dmenu -i -p "Display scale" -theme ~/.config/rofi/menu.rasi)
+done | rofi -dmenu -i -markup-rows -p "Display scale" -theme ~/.config/rofi/menu.rasi)
 case $choice in
 '' | *current*) exit 0 ;;
 esac

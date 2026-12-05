@@ -9,12 +9,17 @@ navi-update \- update Navi
 .RB [ \-y ]
 .br
 .B navi-update \-\-undo
+.br
+.B navi-update \-\-checks
+.RB on | off
 .SH DESCRIPTION
 Updates Navi to the newest version on GitHub.
 It shows what will change and asks once before updating.
 Answer
 .B d
-to see every change first.
+to see every change first, or
+.B s
+to stop the hourly reminders about Navi updates.
 .PP
 Files you have edited are kept.
 Navi's new version is saved next to them with
@@ -36,6 +41,14 @@ Update without asking, and keep a backup.
 .TP
 .B \-\-undo
 Put back the last update.
+.TP
+.B \-\-checks off
+Stop checking for Navi updates in the background: no popup and no bar icon.
+Super+Shift+u still updates whenever you want.
+System updates aren't affected.
+.TP
+.B \-\-checks on
+Check for Navi updates again, every hour.
 .SH FILES
 .TP
 .I ~/.navi-backup-*/
@@ -43,3 +56,6 @@ Files replaced by each update, if you chose a backup.
 .TP
 .I ~/.cache/navi-update/
 Build output, for when a build fails.
+.TP
+.I ~/.config/navi/navi-checks
+Says off while Navi update reminders are turned off.

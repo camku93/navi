@@ -24,6 +24,8 @@ target() {
 	fi
 }
 
+checks_off() { [ "$(cat "$CONF/navi-checks" 2>/dev/null)" = off ]; }
+
 available() {
 	[ -n "$REPO" ] && [ -d "$REPO/.git" ] || return 1
 	[ -s "$CONF/rebuild-pending" ] && return 0
@@ -55,6 +57,7 @@ navi_summary() {
 }
 
 navi_check() {
+	checks_off && return 0
 	[ -n "$REPO" ] && [ -d "$REPO/.git" ] || return 0
 	GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$REPO" fetch --quiet --tags --force >/dev/null 2>&1
 	pkill -RTMIN+$NAVI_SIGNAL dwmblocks
@@ -144,7 +147,7 @@ due() {
 }
 
 case ${1:-} in
-"") available ;;
+"") { [ -s "$CONF/rebuild-pending" ] || ! checks_off; } && available ;;
 --count) pending | grep -c . ;;
 --fetch) navi_check ;;
 --system) system_check ;;

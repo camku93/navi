@@ -10,7 +10,8 @@ case $BLOCK_BUTTON in
 	2) notify-send "Navi update" "$(navi-update-check --summary)" ;;
 	3) notify-send -- "Navi updates" "- Shows when a Navi update is ready
 - Click to update
-- Middle click lists available updates" ;;
+- Middle click lists available updates
+- Press s at the Update prompt to stop these reminders" ;;
 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
 esac
 

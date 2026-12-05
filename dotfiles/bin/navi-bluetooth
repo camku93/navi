@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+tell() {
+	notify-send -h string:x-dunst-stack-tag:bluetooth "Bluetooth" "$1" 2>/dev/null
+	exit 1
+}
+
+blocked() {
+	for d in /sys/class/rfkill/rfkill*; do
+		[ "$(cat "$d/type" 2>/dev/null)" = bluetooth ] || continue
+		[ "$(cat "$d/$1" 2>/dev/null)" = 1 ] && return 0
+	done
+	return 1
+}
+
+service() {
+	if [ -d /run/systemd/system ]; then
+		echo "sudo systemctl enable --now bluetooth"
+	else
+		echo "sudo rc-update add bluetooth default && sudo rc-service bluetooth start"
+	fi
+}
+
+{ command -v bluetoothctl && command -v bluetui; } >/dev/null 2>&1 ||
+	tell "Bluetooth tools aren't installed. To install them, run:
+sudo pacman -S bluez bluez-utils bluetui"
+
+blocked hard && tell "Bluetooth is switched off by a hardware switch or a key on the keyboard. Turn it on there, then try again."
+
+if blocked soft; then
+	rfkill unblock bluetooth 2>/dev/null
+	sleep 1
+	blocked soft && tell "Bluetooth is turned off. To turn it on, run:
+sudo rfkill unblock bluetooth"
+fi
+
+ls /sys/class/bluetooth/hci* >/dev/null 2>&1 || tell "This computer has no Bluetooth adapter, or it isn't plugged in."
+
+pgrep -x bluetoothd >/dev/null || tell "The Bluetooth service isn't running. To start it, run:
+$(service)"
+
+"${TERMINAL:-st}" -e navi-colors bluetui
