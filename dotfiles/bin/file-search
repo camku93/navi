@@ -39,7 +39,7 @@ file=$(fd . --type f --hidden \
 		icon = (ext in m) ? m[ext] : "text-x-generic"
 		printf "%s%cicon%c%s\n", $0, 0, 31, icon
 	}' \
-	| rofi -dmenu -i -matching normal -sort -sorting-method fzf \
+	| navi-rofi -dmenu -i -matching normal -sort -sorting-method fzf \
 	-show-icons -icon-theme breeze-dark \
 	-p "Files" -theme ~/.config/rofi/menu.rasi)
 [ -z "$file" ] && exit

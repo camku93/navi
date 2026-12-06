@@ -44,7 +44,7 @@ declare -A configs=(
 )
 
 choice=$(printf '%s\n' "${!configs[@]}" | sort \
-	| rofi -dmenu -i -p "Edit config" \
+	| navi-rofi -dmenu -i -p "Edit config" \
 	-theme ~/.config/rofi/menu.rasi)
 [ -z "$choice" ] && exit
 

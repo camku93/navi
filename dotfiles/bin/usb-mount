@@ -45,7 +45,7 @@ if [ -z "$list" ]; then
 fi
 
 choice=$(printf '%s' "$list" \
-	| rofi -dmenu -i -p "Mount" -theme "$theme")
+	| navi-rofi -dmenu -i -p "Mount" -theme "$theme")
 [ -z "$choice" ] && exit
 
 case $choice in

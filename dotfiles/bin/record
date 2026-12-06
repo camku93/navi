@@ -181,7 +181,7 @@ checklist() {
 			if ticked "$i"; then lines+=("[x] $i"); else lines+=("[ ] $i"); fi
 		done
 		lines+=("Change microphone or webcam")
-		pick=$(printf '%s\n' "${lines[@]}" | rofi -dmenu -i -no-custom -format i -selected-row "$row" -p Record -theme "$menu") || exit 0
+		pick=$(printf '%s\n' "${lines[@]}" | navi-rofi -dmenu -i -no-custom -format i -selected-row "$row" -p Record -theme "$menu") || exit 0
 		case $pick in
 		0)
 			if [ -s "$saved" ]; then

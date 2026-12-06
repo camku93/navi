@@ -100,7 +100,7 @@ if [ -n "${ROFI_RETV:-}" ]; then
 fi
 
 case ${1:-} in
-"") exec rofi -show startup -modi "startup:$0" -theme ~/.config/rofi/launcher.rasi \
+"") exec navi-rofi -show startup -modi "startup:$0" -theme ~/.config/rofi/launcher.rasi \
 	-theme-str 'inputbar { children: [prompt, entry]; spacing: 0.55em; } prompt { background-color: transparent; text-color: @navi-text; }' ;;
 --login) login ;;
 *) printf 'Usage: navi-startup [--login]\n' >&2; exit 1 ;;
