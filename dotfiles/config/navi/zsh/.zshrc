@@ -21,6 +21,14 @@ SAVEHIST=10000
 setopt SHARE_HISTORY
 setopt HIST_IGNORE_DUPS
 
+# Completion
+autoload -Uz compinit
+mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
+compinit -d "${XDG_CACHE_HOME:-$HOME/.cache}/zsh/zcompdump"
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
+ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+
 # Autosuggestions (must load BEFORE syntax-highlighting)
 [ -r /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ] && \
 	source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
