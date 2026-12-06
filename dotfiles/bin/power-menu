@@ -16,6 +16,6 @@ case "$choice" in
 		pkill -x dwm
 		;;
 	"Sleep")
-		loginctl suspend || systemctl suspend || { setsid -f slock; sleep 1; sudo zzz; }
+		loginctl suspend || systemctl suspend || { setsid -f navi-lock; sleep 1; sudo zzz; }
 		;;
 esac

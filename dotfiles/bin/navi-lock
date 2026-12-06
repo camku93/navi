@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+slock || exit
+
+args=$(ps -o args= -C picom | head -n 1)
+[ -n "$args" ] || exit 0
+
+pkill -x picom
+i=0
+while pgrep -x picom >/dev/null && [ "$i" -lt 20 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+pkill -9 -x picom
+# shellcheck disable=SC2086
+setsid -f $args >/dev/null 2>&1

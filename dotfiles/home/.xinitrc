@@ -25,7 +25,7 @@ if [ -z "$xlog" ] || ! grep -qs DRISWRAST "$xlog"; then
 	(sleep 2; pgrep -x picom >/dev/null || picom --backend xrender) &
 fi
 dunst &
-xss-lock -- slock &
+xss-lock -- navi-lock &
 display-autorevert &
 setbg &
 if [ ! -d /run/systemd/system ] && ! rc-update -U show 2>/dev/null | grep -q wireplumber; then
