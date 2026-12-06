@@ -111,7 +111,7 @@ static const char *scratchcmd[] = { "st", "-n", "masterterm", NULL };
 
 static const Key keys[] = {
 	/* modifier                     key        function        argument */
-	{ MODKEY,                       XK_p,      spawn,          SHCMD("navi-rofi -show drun -theme ~/.config/rofi/launcher.rasi") },
+	{ MODKEY,                       XK_p,      spawn,          SHCMD("rofi -show drun -theme ~/.config/rofi/launcher.rasi") },
 	{ MODKEY,             XK_Return, spawn,          {.v = termcmd } },
 	{ MODKEY,                       XK_b,      togglebar,      {0} },
 	{ MODKEY,                       XK_j,      focusstack,     {.i = +1 } },

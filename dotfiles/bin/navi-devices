@@ -67,7 +67,7 @@ else
 	rows+=("No webcam found") actions+=("")
 fi
 
-pick=$(printf '%s\n' "${rows[@]}" | navi-rofi -dmenu -i -no-custom -markup-rows -format i -p Devices -theme "$menu") || exit 0
+pick=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -no-custom -markup-rows -format i -p Devices -theme "$menu") || exit 0
 IFS=$'\t' read -r kind id label <<< "${actions[$pick]}"
 
 case $kind in

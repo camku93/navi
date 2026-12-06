@@ -21,6 +21,7 @@ xf86-input-libinput
 libx11
 libxft
 libxinerama
+libxi
 imlib2
 libxrandr
 harfbuzz

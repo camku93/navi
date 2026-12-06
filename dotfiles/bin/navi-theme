@@ -337,7 +337,7 @@ menu() {
 	row=$(printf '%s\n' "$themes" | grep -nxF "$(current)" | cut -d: -f1)
 	row=$(( ${row:-1} - 1 ))
 	pick=$(printf '%s\n' "$themes" | menu_rows |
-		navi-rofi -dmenu -i -no-custom -markup-rows -format i -p "Theme" \
+		rofi -dmenu -i -no-custom -markup-rows -format i -p "Theme" \
 		-selected-row "$row" -theme ~/.config/rofi/menu.rasi) || exit 0
 	[ -n "$pick" ] || exit 0
 	pick=$(printf '%s\n' "$themes" | sed -n "$((pick + 1))p")

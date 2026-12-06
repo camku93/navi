@@ -2,7 +2,7 @@
 
 paused=$(dunstctl is-paused 2>/dev/null)
 dunstctl set-paused true 2>/dev/null
-choice="$(printf 'Reboot\nPower Off\nLog Out\nSleep\n' | navi-rofi -dmenu -theme ~/.config/rofi/power-menu.rasi -p "")"
+choice="$(printf 'Reboot\nPower Off\nLog Out\nSleep\n' | rofi -dmenu -theme ~/.config/rofi/power-menu.rasi -p "")"
 [ "$paused" = false ] && dunstctl set-paused false
 
 case "$choice" in

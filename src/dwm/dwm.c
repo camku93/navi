@@ -21,6 +21,7 @@
  * To understand everything else, start reading main().
  */
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <locale.h>
 #include <signal.h>
@@ -40,6 +41,7 @@
 #include <X11/XKBlib.h>
 #include <X11/Xproto.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/XInput2.h>
 #ifdef XINERAMA
 #include <X11/extensions/Xinerama.h>
 #endif /* XINERAMA */
@@ -204,6 +206,9 @@ static void grabkeys(void);
 static void incnmaster(const Arg *arg);
 static void keypress(XEvent *e);
 static void keyrelease(XEvent *e);
+static void genericevent(XEvent *e);
+static void menukey(XIRawEvent *re);
+static int procs(const char *name, int sig, const char *env);
 static void killclient(const Arg *arg);
 static void manage(Window w, XWindowAttributes *wa);
 static void mappingnotify(XEvent *e);
@@ -311,6 +316,7 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 	[LeaveNotify] = leavenotify,
 	[Expose] = expose,
 	[FocusIn] = focusin,
+	[GenericEvent] = genericevent,
 	[KeyPress] = keypress,
 	[KeyRelease] = keyrelease,
 	[MappingNotify] = mappingnotify,
@@ -321,6 +327,7 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 };
 static Atom wmatom[WMLast], netatom[NetLast];
 static int running = 1;
+static int xi2opcode = -1;
 static Cur *cursor[CurLast];
 static Clr **scheme;
 static Display *dpy;
@@ -341,6 +348,9 @@ typedef struct {
 } XrdbColor;
 
 #include "config.h"
+
+static const Key *lastspawn;
+static unsigned int lastlaunch;
 
 /* compile-time check if all tags fit into an unsigned int bit array. */
 struct NumTags { char limitexceeded[LENGTH(tags) > 31 ? -1 : 1]; char iconcount[LENGTH(tagicons) == LENGTH(tags) ? 1 : -1]; };
@@ -1347,8 +1357,119 @@ keypress(XEvent *e)
 		&& keys[i].func) {
 			if (keys[i].func == peektag)
 				peekkey = ev->keycode;
+			if (keys[i].func == spawn) {
+				lastspawn = &keys[i];
+				lastlaunch = launchid;
+			}
 			keys[i].func(&(keys[i].arg));
 		}
+}
+
+void
+genericevent(XEvent *e)
+{
+	XGenericEventCookie *c = &e->xcookie;
+
+	if (c->extension != xi2opcode || !XGetEventData(dpy, c))
+		return;
+	if (c->evtype == XI_RawKeyPress)
+		menukey(c->data);
+	XFreeEventData(dpy, c);
+}
+
+void
+menukey(XIRawEvent *re)
+{
+	char down[32], launch[32];
+	XModifierKeymap *mm;
+	KeyCode kc;
+	KeySym keysym;
+	unsigned int i, j, state = 0;
+	const Key *k = NULL;
+
+	if (re->flags & XIKeyRepeat)
+		return;
+	keysym = re->detail == 49 ? XK_grave : XKeycodeToKeysym(dpy, (KeyCode)re->detail, 0);
+	for (i = 0; i < LENGTH(keys) && keys[i].keysym != keysym; i++);
+	if (i == LENGTH(keys))
+		return;
+	XQueryKeymap(dpy, down);
+	mm = XGetModifierMapping(dpy);
+	for (i = 0; i < 8; i++)
+		for (j = 0; j < mm->max_keypermod; j++) {
+			kc = mm->modifiermap[i * mm->max_keypermod + j];
+			if (kc && (down[kc / 8] & (1 << (kc % 8))))
+				state |= 1 << i;
+		}
+	XFreeModifiermap(mm);
+	for (i = 0; i < LENGTH(keys) && !k; i++)
+		if (keysym == keys[i].keysym
+		&& CLEANMASK(keys[i].mod) == CLEANMASK(state)
+		&& keys[i].func && keys[i].func != peektag)
+			k = &keys[i];
+	if (!k || !procs("rofi", 0, NULL) || procs("slock", 0, NULL))
+		return;
+	if (k->mod & Mod4Mask) {
+		snprintf(launch, sizeof(launch), "NAVI_LAUNCH=%u", lastlaunch);
+		if (k == lastspawn && procs("rofi", 0, launch)) {
+			procs("rofi", SIGTERM, NULL);
+			lastspawn = NULL;
+			return;
+		}
+		procs("rofi", SIGTERM, NULL);
+	}
+	if (k->func == spawn) {
+		lastspawn = k;
+		lastlaunch = launchid;
+	}
+	k->func(&k->arg);
+}
+
+int
+procs(const char *name, int sig, const char *env)
+{
+	DIR *d;
+	struct dirent *de;
+	FILE *f;
+	char path[300], comm[32], buf[32768], *p;
+	size_t len;
+	int n = 0, ok;
+
+	if (!(d = opendir("/proc")))
+		return 0;
+	while ((de = readdir(d))) {
+		if (!isdigit((unsigned char)de->d_name[0]))
+			continue;
+		snprintf(path, sizeof(path), "/proc/%s/comm", de->d_name);
+		if (!(f = fopen(path, "r")))
+			continue;
+		if (fgets(comm, sizeof(comm), f)) {
+			comm[strcspn(comm, "\n")] = '\0';
+			ok = !strcmp(comm, name);
+			if (ok && env) {
+				fclose(f);
+				snprintf(path, sizeof(path), "/proc/%s/environ", de->d_name);
+				ok = 0;
+				if ((f = fopen(path, "r"))) {
+					len = fread(buf, 1, sizeof(buf) - 1, f);
+					buf[len] = '\0';
+					for (p = buf; p < buf + len; p += strlen(p) + 1)
+						if (!strcmp(p, env))
+							ok = 1;
+				} else {
+					continue;
+				}
+			}
+			if (ok) {
+				n++;
+				if (sig)
+					kill(atoi(de->d_name), sig);
+			}
+		}
+		fclose(f);
+	}
+	closedir(d);
+	return n;
 }
 
 void
@@ -2063,6 +2184,19 @@ setup(void)
 	XChangeWindowAttributes(dpy, root, CWEventMask|CWCursor, &wa);
 	XSelectInput(dpy, root, wa.event_mask);
 	XkbSetDetectableAutoRepeat(dpy, True, NULL);
+	{
+		int ev, err, major = 2, minor = 2;
+		unsigned char m[XIMaskLen(XI_LASTEVENT)] = { 0 };
+		XIEventMask em = { XIAllMasterDevices, sizeof(m), m };
+
+		if (XQueryExtension(dpy, "XInputExtension", &xi2opcode, &ev, &err)
+		&& XIQueryVersion(dpy, &major, &minor) == Success) {
+			XISetMask(m, XI_RawKeyPress);
+			XISelectEvents(dpy, root, &em, 1);
+		} else {
+			xi2opcode = -1;
+		}
+	}
 	grabkeys();
 	focus(NULL);
 }

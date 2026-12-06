@@ -31,7 +31,7 @@ choice=$({
 		printf 'Extend all\n'
 	fi
 	printf 'Mirror\n'
-} | navi-rofi -dmenu -i -p "Display" -theme ~/.config/rofi/menu.rasi)
+} | rofi -dmenu -i -p "Display" -theme ~/.config/rofi/menu.rasi)
 [ -z "$choice" ] && exit 0
 
 set --

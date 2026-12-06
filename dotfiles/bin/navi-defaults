@@ -122,7 +122,7 @@ label() {
 
 menu() {
 	local cat line id name cur pick ids=() labels=() i n row=0
-	cat=$(printf '%s\n' "${CATEGORIES[@]}" | navi-rofi -dmenu -i -no-custom -p "Default for" -theme "$MENU") || exit 0
+	cat=$(printf '%s\n' "${CATEGORIES[@]}" | rofi -dmenu -i -no-custom -p "Default for" -theme "$MENU") || exit 0
 	[ -n "$cat" ] || exit 0
 	cur=$(current "$cat")
 
@@ -142,7 +142,7 @@ menu() {
 		printf "Navi's default\n"
 	} > "${TMPDIR:-/tmp}/navi-defaults.$$"
 
-	pick=$(navi-rofi -dmenu -i -no-custom -markup-rows -format i -p "$cat" -theme "$MENU" \
+	pick=$(rofi -dmenu -i -no-custom -markup-rows -format i -p "$cat" -theme "$MENU" \
 		-selected-row "$row" < "${TMPDIR:-/tmp}/navi-defaults.$$")
 	rm -f "${TMPDIR:-/tmp}/navi-defaults.$$"
 	[ -n "$pick" ] || exit 0

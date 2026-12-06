@@ -41,7 +41,7 @@ if [ -z "$list" ]; then
 fi
 
 choice=$(printf '%s' "$list" \
-	| navi-rofi -dmenu -i -p "Unmount" -theme "$theme")
+	| rofi -dmenu -i -p "Unmount" -theme "$theme")
 [ -z "$choice" ] && exit
 
 if [[ $choice == "[Phone] "* ]]; then

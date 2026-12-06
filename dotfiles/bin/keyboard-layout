@@ -34,7 +34,7 @@ choice=$(awk -v tab="$tab" '
 	/^!/ { s = 0 }
 	s == 1 && NF { code = $1; $1 = ""; sub(/^ +/, ""); print $0 tab code }
 	s == 2 && NF { v = $1; l = $2; sub(/:$/, "", l); $1 = ""; $2 = ""; sub(/^ +/, ""); print $0 tab l ":" v }
-' "$list" | sort -u | navi-rofi -dmenu -i -p "Keyboard" -display-columns 1 \
+' "$list" | sort -u | rofi -dmenu -i -p "Keyboard" -display-columns 1 \
 	-display-column-separator "$tab" -theme ~/.config/rofi/menu.rasi)
 [ -n "$choice" ] || exit 0
 
