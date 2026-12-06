@@ -354,7 +354,6 @@ install_all() {
 			done_pending "$d"
 			case $d in
 			dwm) NOTES+=("Log out and back in to use the rebuilt dwm.") ;;
-			dwmblocks) NOTES+=("Log out and back in to use the rebuilt status bar.") ;;
 			esac
 		else
 			NOTES+=("Installing $d failed. Run navi-update again to retry.")
@@ -376,11 +375,11 @@ done_pending() {
 	if [ -n "$rest" ]; then printf '%s\n' "$rest" > "$PENDING"; else rm -f "$PENDING"; fi
 }
 
-pause_bar() {
-	if has dwm "${PROGS[@]}" && pgrep -x dwmblocks >/dev/null; then
-		pkill -x dwmblocks
-		NOTES+=("The status bar is paused until you log out and back in.")
-	fi
+restart_bar() {
+	[ ${#PROGS[@]} -gt 0 ] && [ -n "${DISPLAY:-}" ] && pgrep -x dwmblocks >/dev/null || return 0
+	pkill -x dwmblocks
+	for _ in $(seq 20); do pgrep -x dwmblocks >/dev/null || break; sleep 0.1; done
+	setsid -f dwmblocks >/dev/null 2>&1
 }
 
 as_root_if_system() {
@@ -535,8 +534,8 @@ undo() {
 	done < "$m"
 
 	add_pending "${PROGS[@]}"
-	pause_bar
 	if install_all; then step_done ok; else step_done fail; fi
+	restart_bar
 	rm -f "$LAST"
 	[ -x "$HOME/.local/bin/navi-theme" ] && "$HOME/.local/bin/navi-theme" --login >/dev/null
 	BACKUP=
@@ -618,8 +617,8 @@ if [ "$BASE" = "$TARGET" ]; then
 	build_all || die "Nothing was changed."
 	sudo -n -v 2>/dev/null || sudo -v
 	step "Installing"
-	pause_bar
 	if install_all; then step_done ok; else step_done fail; fi
+	restart_bar
 	report "Done"
 	pause
 	exit 0
@@ -681,9 +680,9 @@ need_root && { sudo -n -v 2>/dev/null || sudo -v; }
 step "Updating files"
 add_pending "${PROGS[@]}"
 apply
-pause_bar
 fails=0
 install_all || fails=1
+restart_bar
 finish
 if [ $fails -eq 0 ]; then step_done ok; else step_done fail; fi
 
