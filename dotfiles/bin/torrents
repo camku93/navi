@@ -39,7 +39,7 @@ toggle)
 		exit 1
 	fi
 	start
-	exec "${TERMINAL:-st}" -e tremc
+	exec "${TERMINAL:-st}" -e navi-colors tremc
 	;;
 *)
 	start

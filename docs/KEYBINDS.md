@@ -64,6 +64,7 @@
 | Super+m | Music player (ncmpcppv) |
 | Super+v | Volume mixer (pulsemixer) |
 | Super+c | Vim |
+| Super+Shift+c | Personal wiki (vimwiki) |
 | Super+w | Librewolf |
 | Super+r | lfv (file manager) |
 | Super+s | htop |

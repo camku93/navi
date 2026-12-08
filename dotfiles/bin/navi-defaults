@@ -11,7 +11,17 @@ for d in "${data[@]}" "$HOME/.local/share/flatpak/exports/share" /var/lib/flatpa
 done
 MENU="$HOME/.config/rofi/menu.rasi"
 
-CATEGORIES=("Web browser" "File manager" Videos Music Images "PDFs and books" "Text files" "Office documents" Torrents "Email links")
+CATEGORIES=("Web browser" "File manager" Videos Music Images PDFs Ebooks DjVu Comics "Text files"
+	Documents Spreadsheets Presentations Torrents Email)
+MENU_ITEMS=("Web browser" "File manager" Videos Music Images Reading "Text files" Office Torrents Email)
+
+members() {
+	case $1 in
+	Reading) printf '%s\n' PDFs Ebooks DjVu Comics ;;
+	Office) printf '%s\n' Documents Spreadsheets Presentations ;;
+	*) printf '%s\n' "$1" ;;
+	esac
+}
 
 types() {
 	case $1 in
@@ -20,10 +30,15 @@ types() {
 	Videos) echo video/mp4 video/x-matroska video/webm video/x-msvideo video/quicktime video/mpeg ;;
 	Music) echo audio/mpeg audio/flac audio/ogg audio/x-wav audio/mp4 audio/x-opus+ogg ;;
 	Images) echo image/png image/jpeg image/gif image/webp image/bmp image/tiff image/svg+xml ;;
-	"PDFs and books") echo application/pdf application/epub+zip image/vnd.djvu ;;
-	"Office documents") echo application/vnd.openxmlformats-officedocument.wordprocessingml.document application/vnd.oasis.opendocument.text application/msword application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.oasis.opendocument.spreadsheet application/vnd.ms-excel application/vnd.openxmlformats-officedocument.presentationml.presentation application/vnd.oasis.opendocument.presentation application/vnd.ms-powerpoint ;;
+	PDFs) echo application/pdf ;;
+	Ebooks) echo application/epub+zip application/x-mobipocket-ebook application/x-fictionbook+xml ;;
+	DjVu) echo image/vnd.djvu ;;
+	Comics) echo application/vnd.comicbook+zip application/vnd.comicbook-rar application/x-cbz application/x-cbr ;;
+	Documents) echo application/vnd.openxmlformats-officedocument.wordprocessingml.document application/vnd.oasis.opendocument.text application/msword application/rtf ;;
+	Spreadsheets) echo application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.oasis.opendocument.spreadsheet application/vnd.ms-excel ;;
+	Presentations) echo application/vnd.openxmlformats-officedocument.presentationml.presentation application/vnd.oasis.opendocument.presentation application/vnd.ms-powerpoint ;;
 	Torrents) echo x-scheme-handler/magnet application/x-bittorrent ;;
-	"Email links") echo x-scheme-handler/mailto ;;
+	Email) echo x-scheme-handler/mailto ;;
 	"Text files") echo text/plain text/markdown text/x-tex text/x-python text/x-csrc text/x-chdr application/x-shellscript application/json application/xml text/x-log ;;
 	*) return 1 ;;
 	esac
@@ -85,6 +100,24 @@ installed() {
 	return 1
 }
 
+opens() {
+	local d t mime="" list=()
+	case $2 in
+	PDFs | Ebooks | DjVu | Comics | Documents | Spreadsheets | Presentations) ;;
+	*) types "$2" | tr ' ' '\n'; return ;;
+	esac
+	for d in "${DIRS[@]}"; do
+		[ -f "$d/$1" ] || continue
+		mime=$(sed -n 's/^MimeType=//p' "$d/$1" | head -n 1)
+		break
+	done
+	for t in $(types "$2"); do
+		[[ ";$mime;" == *";$t;"* ]] && list+=("$t")
+	done
+	[ ${#list[@]} -gt 0 ] || read -ra list <<< "$(types "$2")"
+	printf '%s\n' "${list[@]}"
+}
+
 old_list_warning() {
 	local old="${XDG_CONFIG_HOME:-$HOME/.config}/navi-mimeapps.list"
 	[ -f "$old" ] || return 0
@@ -102,7 +135,7 @@ set_default() {
 	[[ $id == *.desktop ]] || id="$id.desktop"
 	installed "$id" || { printf 'navi-defaults: %s is not installed\n' "${id%.desktop}" >&2; exit 1; }
 	# shellcheck disable=SC2046
-	xdg-mime default "$id" $(types "$cat") || exit 1
+	xdg-mime default "$id" $(opens "$id" "$cat") || exit 1
 }
 
 reset_default() {
@@ -132,16 +165,28 @@ label() {
 
 available() {
 	local c
-	for c in "${CATEGORIES[@]}"; do
+	members "$1" | while IFS= read -r c; do
 		[ -n "$(programs "$c")" ] && printf '%s\n' "$c"
+	done
+	return 0
+}
+
+top_menu() {
+	local item
+	for item in "${MENU_ITEMS[@]}"; do
+		[ -n "$(available "$item")" ] && printf '%s\n' "$item"
 	done
 	return 0
 }
 
 menu() {
 	local cat line id name cur pick ids=() labels=() i n row=0
-	cat=$(available | rofi -dmenu -i -no-custom -p "Default for" -theme "$MENU") || exit 0
+	cat=$(top_menu | rofi -dmenu -i -no-custom -p "Default for" -theme "$MENU") || exit 0
 	[ -n "$cat" ] || exit 0
+	if [ "$(members "$cat")" != "$cat" ]; then
+		cat=$(available "$cat" | rofi -dmenu -i -no-custom -p "$cat" -theme "$MENU") || exit 0
+		[ -n "$cat" ] || exit 0
+	fi
 	cur=$(current "$cat")
 
 	while IFS=$'\t' read -r id name; do

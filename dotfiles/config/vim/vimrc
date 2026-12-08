@@ -3,6 +3,11 @@
 set nocompatible              " use Vim, not old vi behaviour
 syntax on                     " colored syntax
 filetype plugin indent on     " per-language indenting
+set packpath^=~/.config/vim   " load plugins Navi ships in ~/.config/vim/pack
+
+" vimwiki: your wiki lives in ~/vimwiki, written in markdown
+let g:vimwiki_list = [{'path': '~/vimwiki', 'syntax': 'markdown', 'ext': '.md'}]
+let g:vimwiki_global_ext = 0  " other .md files stay plain markdown
 
 set number                    " line numbers
 set relativenumber            " numbers relative to the cursor line

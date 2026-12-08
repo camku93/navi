@@ -13,6 +13,7 @@ done
 
 printf '\033]4;17;%s\007' "${navi_border:-#6e3a52}"
 [ "${1:-}" = bluetui ] && printf '\033]4;8;%s\007' "${navi_border:-#6e3a52}"
+[ "${1:-}" = tremc ] && printf '\033]4;0;%s\007' "${navi_base:-$s}"
 
 export NEWT_COLORS='root=white,black border=magenta,black window=white,black shadow=black,black
 title=magenta,black button=white,color17 actbutton=white,magenta compactbutton=white,black
