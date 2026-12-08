@@ -219,7 +219,8 @@ start() {
 	[ -n "$webcam" ] && tags+=(webcam)
 	[ -n "$mic" ] && tags+=(mic)
 	[ -n "$desktop" ] && tags+=("desktop sound")
-	dir="$HOME/Recordings"
+	dir="$HOME/Recordings/Video"
+	[ -z "$video" ] && dir="$HOME/Recordings/Audio"
 	mkdir -p "$dir" "$state"
 	what=$(printf '%s, ' "${tags[@]}")
 	name="$dir/$(date +%F_%H-%M-%S) ${what%, }.$ext"
