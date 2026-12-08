@@ -103,6 +103,7 @@ bluez
 bluez-utils
 bluetui
 librewolf
+transmission-cli
 cups
 
 # time and power

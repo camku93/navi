@@ -92,11 +92,12 @@
 | Super+Ctrl+F7 | Programs dark / light mode |
 | Super+Alt+F7 | Programs to start at login |
 | Super+F8 | Bluetooth (bluetui) |
-| Super+F9 | Record, or stop recording |
+| Super+F9 | Record screen, window, area or webcam, or stop |
 | Super+F10 | Pick your microphone and webcam |
 | Super+F11 | Toggle webcam preview (floating) |
 | Super+Shift+F11 | Toggle webcam preview (tiled) |
-| Super+F12 | Keyboard layout |
+| Super+F12 | Torrents (Transmission) |
+| Super+Shift+F12 | Torrent service on/off |
 | PrtSc | Screenshot |
 | Shift+PrtSc | Screenshot, region select |
 | Ctrl+PrtSc | Screenshot after 5 seconds |

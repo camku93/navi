@@ -1,0 +1,54 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+tell() { notify-send -h string:x-dunst-stack-tag:torrents "Torrents" "$1" 2>/dev/null; }
+
+running() { pidof transmission-daemon >/dev/null; }
+
+start() {
+	running && return 0
+	if ! command -v transmission-daemon >/dev/null 2>&1; then
+		tell "Transmission isn't installed. To install it, run:
+sudo pacman -S transmission-cli"
+		exit 1
+	fi
+	transmission-daemon
+	for _ in $(seq 25); do
+		transmission-remote -l >/dev/null 2>&1 && break
+		sleep 0.2
+	done
+	tell "Torrent service started."
+}
+
+case ${1:-} in
+toggle)
+	if running; then
+		pidof transmission-daemon | xargs kill
+		tell "Torrent service stopped."
+	else
+		start
+	fi
+	;;
+"")
+	if ! command -v tremc >/dev/null 2>&1; then
+		if command -v yay >/dev/null 2>&1; then
+			setsid -f "${TERMINAL:-st}" -e yay -S tremc
+		else
+			tell "The torrent screen needs tremc from the AUR."
+		fi
+		exit 1
+	fi
+	start
+	exec "${TERMINAL:-st}" -e tremc
+	;;
+*)
+	start
+	for t in "$@"; do
+		if transmission-remote -a "$t" >/dev/null 2>&1; then
+			tell "Torrent added. Super+F12 shows its progress."
+		else
+			tell "Couldn't add that torrent."
+		fi
+	done
+	;;
+esac

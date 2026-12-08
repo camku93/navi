@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Transmission
+GenericName=Torrent Client
+Comment=Download torrents in the terminal with tremc
+Exec=torrents %U
+Terminal=false
+Categories=Network;FileTransfer;P2P;
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+OnlyShowIn=navi;

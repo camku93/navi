@@ -1,4 +1,7 @@
 [Default Applications]
+inode/directory=lfv.desktop
+x-scheme-handler/magnet=transmission.desktop
+application/x-bittorrent=transmission.desktop
 application/pdf=navi-reader.desktop
 application/epub+zip=navi-reader.desktop
 image/vnd.djvu=navi-reader.desktop

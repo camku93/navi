@@ -187,7 +187,8 @@ static const Key keys[] = {
 	{ Mod4Mask,			XK_grave,  spawn,          SHCMD("dunstctl history-pop") },
 	{ Mod4Mask|ShiftMask,		XK_grave,  spawn,          SHCMD("dunstctl close-all") },
 	{ Mod4Mask|ControlMask,		XK_grave,  spawn,          SHCMD("dunstctl set-paused toggle; pkill -RTMIN+21 dwmblocks") },
-	{ Mod4Mask,			XK_F12,    spawn,          SHCMD("keyboard-layout") },
+	{ Mod4Mask,			XK_F12,    spawn,          SHCMD("torrents") },
+	{ Mod4Mask|ShiftMask,		XK_F12,    spawn,          SHCMD("torrents toggle") },
 	{ Mod4Mask|ShiftMask,		XK_n,	   spawn,	   SHCMD("st -e newsboat") },
 	{ Mod4Mask|ShiftMask,		XK_p,	   spawn,	   SHCMD("xdg-open http://localhost:631") },
 	TAGKEYS(                        XK_1,                      0)

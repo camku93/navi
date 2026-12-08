@@ -11,15 +11,19 @@ for d in "${data[@]}" "$HOME/.local/share/flatpak/exports/share" /var/lib/flatpa
 done
 MENU="$HOME/.config/rofi/menu.rasi"
 
-CATEGORIES=("Web browser" Videos Music Images "PDFs and books" "Text files")
+CATEGORIES=("Web browser" "File manager" Videos Music Images "PDFs and books" "Text files" "Office documents" Torrents "Email links")
 
 types() {
 	case $1 in
 	"Web browser") echo x-scheme-handler/http x-scheme-handler/https x-scheme-handler/about x-scheme-handler/unknown text/html ;;
+	"File manager") echo inode/directory ;;
 	Videos) echo video/mp4 video/x-matroska video/webm video/x-msvideo video/quicktime video/mpeg ;;
 	Music) echo audio/mpeg audio/flac audio/ogg audio/x-wav audio/mp4 audio/x-opus+ogg ;;
 	Images) echo image/png image/jpeg image/gif image/webp image/bmp image/tiff image/svg+xml ;;
 	"PDFs and books") echo application/pdf application/epub+zip image/vnd.djvu ;;
+	"Office documents") echo application/vnd.openxmlformats-officedocument.wordprocessingml.document application/vnd.oasis.opendocument.text application/msword application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.oasis.opendocument.spreadsheet application/vnd.ms-excel application/vnd.openxmlformats-officedocument.presentationml.presentation application/vnd.oasis.opendocument.presentation application/vnd.ms-powerpoint ;;
+	Torrents) echo x-scheme-handler/magnet application/x-bittorrent ;;
+	"Email links") echo x-scheme-handler/mailto ;;
 	"Text files") echo text/plain text/markdown text/x-tex text/x-python text/x-csrc text/x-chdr application/x-shellscript application/json application/xml text/x-log ;;
 	*) return 1 ;;
 	esac
@@ -113,16 +117,30 @@ reset_default() {
 }
 
 label() {
-	local id=$1 name=$2 cur=$3 dup=$4
-	[ "$dup" -gt 1 ] && name="$name (${id%.desktop})"
+	local id=$1 name=$2 cur=$3 dup=$4 short lname
+	short=${id%.desktop}
+	short=${short##*.}
+	short=${short,,}
+	lname=${name,,}
+	if [ "$dup" -gt 1 ] || { [[ $lname != *"$short"* ]] && [[ $short != *"$lname"* ]]; }; then
+		name="$name (${id%.desktop})"
+	fi
 	name=$(printf '%s' "$name" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
 	[ "$id" = "$cur" ] && name="$name <span alpha='50%'>(current)</span>"
 	printf '%s' "$name"
 }
 
+available() {
+	local c
+	for c in "${CATEGORIES[@]}"; do
+		[ -n "$(programs "$c")" ] && printf '%s\n' "$c"
+	done
+	return 0
+}
+
 menu() {
 	local cat line id name cur pick ids=() labels=() i n row=0
-	cat=$(printf '%s\n' "${CATEGORIES[@]}" | rofi -dmenu -i -no-custom -p "Default for" -theme "$MENU") || exit 0
+	cat=$(available | rofi -dmenu -i -no-custom -p "Default for" -theme "$MENU") || exit 0
 	[ -n "$cat" ] || exit 0
 	cur=$(current "$cat")
 
@@ -149,10 +167,10 @@ menu() {
 
 	if [ "$pick" -ge "${#ids[@]}" ]; then
 		reset_default "$cat"
-		line="$cat open with Navi's default again"
+		line="$cat: back to Navi's default"
 	else
 		set_default "$cat" "${ids[$pick]}"
-		line="$cat now open with ${labels[$pick]}"
+		line="$cat: ${labels[$pick]}"
 	fi
 	command -v notify-send >/dev/null && notify-send "Default programs" "$line" 2>/dev/null
 	old_list_warning

@@ -3,6 +3,7 @@
 
 state="${XDG_RUNTIME_DIR:-/tmp}/navi-record"
 saved="$HOME/.config/navi/record"
+areafile="$HOME/.config/navi/record-area"
 menu="$HOME/.config/rofi/menu.rasi"
 items=(Screen Webcam Microphone "Desktop sound")
 preview_pattern="mpv.*--title=webcam-(preview|tiled)"
@@ -46,10 +47,86 @@ stop() {
 
 ticked() { grep -qxF "$1" "$saved" 2>/dev/null; }
 
+monitors() {
+	xrandr --listmonitors 2>/dev/null | awk 'NR > 1 {
+		split($3, g, /[\/x+]/)
+		print $NF, g[1], g[3], g[5], g[6]
+	}' | sort -k4,4n -k5,5n | awk '
+		{ name[NR] = $1; geo[NR] = $2 " " $3 " " $4 " " $5; x[NR] = $4; y[NR] = $5 }
+		END {
+			row = col = 1
+			for (i = 2; i <= NR; i++) { if (y[i] != y[1]) row = 0; if (x[i] != x[1]) col = 0 }
+			for (i = 1; i <= NR; i++) {
+				if (NR == 2 && row) pos = (i == 1 ? "Left" : "Right")
+				else if (NR == 3 && row) pos = (i == 1 ? "Left" : i == 2 ? "Middle" : "Right")
+				else if (NR == 2 && col) pos = (y[1] < y[2]) == (i == 1) ? "Top" : "Bottom"
+				else pos = "Monitor " i
+				label = pos ~ /^Monitor/ ? pos : pos " monitor"
+				print name[i] "\t" label " (" name[i] ")\t" geo[i]
+			}
+		}'
+}
+
+area() {
+	local a
+	a=$(cat "$areafile" 2>/dev/null)
+	case $a in
+	window | region) echo "$a" ;;
+	monitor:*) monitors | cut -f1 | grep -qxF "${a#monitor:}" && echo "$a" || echo desktop ;;
+	*) echo desktop ;;
+	esac
+}
+
+area_label() {
+	local a
+	a=$(area)
+	case $a in
+	window) echo Window ;;
+	region) echo "Selected region" ;;
+	monitor:*) monitors | awk -F '\t' -v n="${a#monitor:}" '$1 == n { print $2 }' ;;
+	*) [ "$(monitors | wc -l)" -gt 1 ] && echo "Whole desktop" || echo "Whole screen" ;;
+	esac
+}
+
+pick_area() {
+	local cur names=() labels=() row=0 i pick line
+	cur=$(area)
+	if [ "$(monitors | wc -l)" -gt 1 ]; then
+		names+=(desktop); labels+=("Whole desktop")
+		while IFS=$'\t' read -r n l _; do names+=("monitor:$n"); labels+=("$l"); done < <(monitors)
+	else
+		names+=(desktop); labels+=("Whole screen")
+	fi
+	names+=(window region); labels+=(Window "Selected region")
+	pick=$(for i in "${!names[@]}"; do
+		line=${labels[$i]}
+		[ "${names[$i]}" = "$cur" ] && line="$line <span alpha='50%'>(current)</span>"
+		printf '%s\n' "$line"
+	done | rofi -dmenu -i -no-custom -markup-rows -format i -selected-row "$(for i in "${!names[@]}"; do [ "${names[$i]}" = "$cur" ] && echo "$i"; done)" -p "Screen area" -theme "$menu") || return 0
+	[ -n "$pick" ] || return 0
+	mkdir -p "${areafile%/*}"
+	printf '%s\n' "${names[$pick]}" > "$areafile"
+}
+
+grab_area() {
+	local a geo w h x y
+	a=$(area)
+	case $a in
+	window) geo=$(slop -t 999999 -f '%w %h %x %y' 2>/dev/null) || return 1 ;;
+	region) geo=$(slop -f '%w %h %x %y' 2>/dev/null) || return 1 ;;
+	monitor:*) geo=$(monitors | awk -F '\t' -v n="${a#monitor:}" '$1 == n { print $3 }') ;;
+	*) geo=$(xrandr | awk '/current/ { gsub(",", "", $10); print $8, $10, 0, 0; exit }') ;;
+	esac
+	read -r w h x y <<< "$geo"
+	[ "${w:-0}" -ge 2 ] && [ "${h:-0}" -ge 2 ] || return 1
+	echo "$((w / 2 * 2))x$((h / 2 * 2)) $x,$y"
+}
+
 describe() {
-	local video="" sound=""
-	if ticked Screen && ticked Webcam; then video="Screen and webcam"
-	elif ticked Screen; then video=Screen
+	local video="" sound="" screen=Screen
+	[ "$(area)" = desktop ] || screen=$(area_label | sed 's/ (.*//')
+	if ticked Screen && ticked Webcam; then video="$screen and webcam"
+	elif ticked Screen; then video=$screen
 	elif ticked Webcam; then video=Webcam
 	fi
 	ticked Microphone && sound=microphone
@@ -71,7 +148,7 @@ mic_source() {
 }
 
 start() {
-	local screen="" webcam="" mic="" desktop="" args inputs=0 video="" audio=() dir ext name cam preview="" src tags what
+	local screen="" webcam="" mic="" desktop="" args inputs=0 video="" audio=() dir ext name cam preview="" src tags what grab
 
 	ticked Screen && screen=1
 	ticked Webcam && webcam=1
@@ -80,6 +157,11 @@ start() {
 
 	args=(-nostdin -loglevel error)
 
+	if [ -n "$screen" ] && ! grab=$(grab_area); then
+		notify-send "Recording" "Cancelled. Nothing was recorded."
+		exit 0
+	fi
+
 	if [ -n "$screen" ]; then
 		if [ -n "$webcam" ] && [ -z "$(preview_mode)" ]; then
 			if webcam-toggle; then
@@ -87,8 +169,7 @@ start() {
 				sleep 1
 			fi
 		fi
-		size=$(xrandr | awk '/current/ {gsub(",", "", $10); print $8 "x" $10; exit}')
-		args+=(-f x11grab -framerate 30 -video_size "$size" -i "$DISPLAY")
+		args+=(-f x11grab -framerate 30 -video_size "${grab% *}" -i "$DISPLAY+${grab#* }")
 		video=$inputs; inputs=$((inputs + 1))
 	elif [ -n "$webcam" ]; then
 		if ! cam=$(navi-devices --webcam); then
@@ -173,35 +254,40 @@ start() {
 }
 
 checklist() {
-	local row=1 pick lines i
+	local row=1 pick lines acts i
 	[ -f "$saved" ] || { mkdir -p "${saved%/*}"; printf 'Screen\nMicrophone\n' > "$saved"; }
 	while :; do
-		lines=("Start recording")
+		lines=("Start recording"); acts=(start)
 		for i in "${items[@]}"; do
 			if ticked "$i"; then lines+=("[x] $i"); else lines+=("[ ] $i"); fi
+			acts+=("$i")
+			if [ "$i" = Screen ] && ticked Screen; then
+				lines+=("    Area: $(area_label)"); acts+=(area)
+			fi
 		done
-		lines+=("Change microphone or webcam")
+		lines+=("Change microphone or webcam"); acts+=(devices)
+		[ "$row" -lt "${#lines[@]}" ] || row=$((${#lines[@]} - 1))
 		pick=$(printf '%s\n' "${lines[@]}" | rofi -dmenu -i -no-custom -format i -selected-row "$row" -p Record -theme "$menu") || exit 0
-		case $pick in
-		0)
+		[ -n "$pick" ] || exit 0
+		row=$pick
+		case ${acts[$pick]} in
+		start)
 			if [ -s "$saved" ]; then
 				start
 				return
 			fi
 			notify-send "Recording" "Tick something to record first."
 			row=1 ;;
-		$((${#lines[@]} - 1)))
-			navi-devices
-			row=$pick ;;
+		devices) navi-devices ;;
+		area) pick_area ;;
 		*)
-			i=${items[$((pick - 1))]}
+			i=${acts[$pick]}
 			if ticked "$i"; then
 				grep -vxF "$i" "$saved" > "$saved.new"
 				mv "$saved.new" "$saved"
 			else
 				echo "$i" >> "$saved"
-			fi
-			row=$pick ;;
+			fi ;;
 		esac
 	done
 }
