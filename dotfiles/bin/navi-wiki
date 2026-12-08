@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+dir="$HOME/vimwiki"
+mkdir -p "$dir"
+[ -e "$dir/index.md" ] || cat > "$dir/index.md" <<'EOF'
+# Wiki
+
+This is the front page of your wiki. Each page is a markdown file in ~/vimwiki.
+
+- Put the cursor on a word and press Enter to turn it into a link, then Enter again to open that page
+- Backspace goes back to the page you came from, and Tab jumps to the next link
+- In Vim, \ww opens this page from anywhere
+- :help vimwiki explains the rest, like to-do lists and the diary
+
+Start here: [Notes](Notes)
+EOF
+exec "${TERMINAL:-st}" -n navi-code -e vim -c VimwikiIndex

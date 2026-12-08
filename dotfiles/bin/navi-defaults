@@ -174,7 +174,9 @@ available() {
 top_menu() {
 	local item
 	for item in "${MENU_ITEMS[@]}"; do
-		[ -n "$(available "$item")" ] && printf '%s\n' "$item"
+		if [ "$item" = Office ] || [ -n "$(available "$item")" ]; then
+			printf '%s\n' "$item"
+		fi
 	done
 	return 0
 }
@@ -183,6 +185,10 @@ menu() {
 	local cat line id name cur pick ids=() labels=() i n row=0
 	cat=$(top_menu | rofi -dmenu -i -no-custom -p "Default for" -theme "$MENU") || exit 0
 	[ -n "$cat" ] || exit 0
+	if [ "$cat" = Office ] && [ -z "$(available Office)" ]; then
+		notify-send "Default programs" "No office programs are installed. LibreOffice or OnlyOffice can open Word, Excel and PowerPoint files." 2>/dev/null
+		exit 0
+	fi
 	if [ "$(members "$cat")" != "$cat" ]; then
 		cat=$(available "$cat" | rofi -dmenu -i -no-custom -p "$cat" -theme "$MENU") || exit 0
 		[ -n "$cat" ] || exit 0
