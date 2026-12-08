@@ -94,7 +94,7 @@
 | Super+Alt+F7 | Programs to start at login |
 | Super+F8 | Bluetooth (bluetui) |
 | Super+F9 | Record screen, window, area or webcam, or stop |
-| Super+F10 | Pick your microphone and webcam |
+| Super+F10 | Microphone, webcam and keyboard layout |
 | Super+F11 | Toggle webcam preview (floating) |
 | Super+Shift+F11 | Toggle webcam preview (tiled) |
 | Super+F12 | Torrents (Transmission) |

@@ -35,6 +35,21 @@ mics() {
 		}'
 }
 
+layout_name() {
+	local code
+	code=$(cat "$HOME/.config/navi/keyboard" 2>/dev/null)
+	[ -n "$code" ] || code=$(setxkbmap -query 2>/dev/null | awk '$1 == "layout:" { sub(/,.*/, "", $2); print $2 }')
+	[ -n "$code" ] || return 0
+	awk -v l="${code%%:*}" -v v="${code#*:}" -v code="$code" '
+		/^! layout/ { s = 1; next }
+		/^! variant/ { s = 2; next }
+		/^!/ { s = 0 }
+		s == 1 && l == code && $1 == l { $1 = ""; sub(/^ +/, ""); print; found = 1; exit }
+		s == 2 && l != code && $1 == v && $2 == l ":" { $1 = ""; $2 = ""; sub(/^ +/, ""); print; found = 1; exit }
+		END { if (!found) print code }
+	' /usr/share/X11/xkb/rules/base.lst 2>/dev/null || echo "$code"
+}
+
 if [ "$1" = --webcam ]; then
 	webcam
 	exit
@@ -67,10 +82,16 @@ else
 	rows+=("No webcam found") actions+=("")
 fi
 
+row="Keyboard layout"
+name=$(layout_name)
+[ -n "$name" ] && row="$row: $(esc "$name")"
+rows+=("$row") actions+=("kbd")
+
 pick=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -no-custom -markup-rows -format i -p Devices -theme "$menu") || exit 0
 IFS=$'\t' read -r kind id label <<< "${actions[$pick]}"
 
 case $kind in
+kbd) exec keyboard-layout ;;
 mic)
 	pactl set-default-source "$id" && notify-send "Microphone" "$label" ;;
 cam)
