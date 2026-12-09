@@ -24,6 +24,7 @@ declare -A configs=(
 	["Bar: cpu"]="$HOME/.local/bin/sb-cpu"
 	["Bar: internet"]="$HOME/.local/bin/sb-internet"
 	["Bar: mailbox"]="$HOME/.local/bin/sb-mailbox"
+	["Bar: torrents"]="$HOME/.local/bin/sb-torrents"
 	["Bar: time"]="$HOME/.local/bin/sb-time"
 	["Bar: volume"]="$HOME/.local/bin/sb-volume"
 	["Music: mpd"]="$HOME/.config/mpd/mpd.conf"

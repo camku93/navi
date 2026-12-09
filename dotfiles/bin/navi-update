@@ -463,6 +463,9 @@ finish() {
 	elif [ -x "$nt" ]; then
 		"$nt" --login >/dev/null 2>&1
 	fi
+	if command -v update-desktop-database >/dev/null 2>&1; then
+		update-desktop-database "$HOME/.local/share/applications" 2>/dev/null
+	fi
 	type navi_add_path >/dev/null 2>&1 && navi_add_path
 }
 

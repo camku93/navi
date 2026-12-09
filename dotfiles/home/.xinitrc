@@ -11,6 +11,7 @@ if [ -f "$HOME/.config/navi/use-zsh" ] && command -v zsh >/dev/null 2>&1; then
 	export SHELL
 	export ZDOTDIR="$HOME/.config/navi/zsh"
 fi
+dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_DATA_DIRS PATH 2>/dev/null
 [ -f "$HOME/.Xresources" ] && xrdb -merge "$HOME/.Xresources"
 display-switch --login
 navi-theme --login

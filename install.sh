@@ -546,6 +546,9 @@ install_dotfiles() {
 	if [ -f /usr/share/applications/lf.desktop ] && { [ ! -e "$lfd" ] || grep -q '^NotShowIn=navi;' "$lfd"; }; then
 		sed '/^\[Desktop Entry\]/a NotShowIn=navi;' /usr/share/applications/lf.desktop > "$lfd"
 	fi
+	if command -v update-desktop-database >/dev/null 2>&1; then
+		update-desktop-database "$HOME/.local/share/applications"
+	fi
 }
 
 install_system_files() {

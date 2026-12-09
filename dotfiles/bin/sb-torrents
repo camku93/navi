@@ -1,0 +1,51 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+tell() { notify-send -h string:x-dunst-stack-tag:torrents "Torrents" "$1"; }
+
+speed() {
+	awk -v k="$1" 'BEGIN { if (k >= 1000) printf "%.1f MB/s", k / 1000; else printf "%d kB/s", k }'
+}
+
+summary() {
+	list=$(timeout 3 transmission-remote -l 2>/dev/null) || { tell "The torrent service isn't answering."; return; }
+	printf '%s\n' "$list" | awk '
+	NR == 1 { next }
+	/^Sum:/ { up = $(NF - 1); down = $NF; next }
+	match($0, / (Downloading|Up & Down|Seeding|Stopped|Idle|Queued|Verifying|Will Verify) +/) {
+		st = substr($0, RSTART + 1, RLENGTH - 1); gsub(/ +$/, "", st)
+		name = substr($0, RSTART + RLENGTH)
+		if (st == "Downloading" || st == "Up & Down") { dl++; if (dl <= 4) active = active "\n" name "  " $2 }
+		else if (st == "Seeding") seed++
+		else if (st == "Stopped") stop++
+		else other++
+	}
+	END {
+		line = (dl ? dl : 0) " downloading · " (seed ? seed : 0) " seeding"
+		if (stop) line = line " · " stop " paused"
+		if (other) line = line " · " other " waiting"
+		if (!dl && !seed && !stop && !other) line = "No torrents"
+		if (dl > 4) active = active "\n" dl - 4 " more"
+		printf "%s %s\n%s%s\n", up + 0, down + 0, line, active
+	}' | {
+		read -r up down
+		body=$(cat)
+		tell "$body
+↓ $(speed "$down")  ↑ $(speed "$up")"
+	}
+}
+
+case $BLOCK_BUTTON in
+	1) setsid -f torrents >/dev/null 2>&1 ;;
+	2) summary >/dev/null 2>&1 & ;;
+	3) notify-send -- "Torrents" "- Click to open tremc
+- Middle click to see downloads
+- Super+Shift+F12 stops Transmission" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+pidof transmission-daemon >/dev/null || exit 0
+
+. ~/.local/bin/bar-colors.sh
+
+bar_button "$(printf '\U000f0347')"

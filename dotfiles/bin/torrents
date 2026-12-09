@@ -5,6 +5,8 @@ tell() { notify-send -h string:x-dunst-stack-tag:torrents "Torrents" "$1" 2>/dev
 
 running() { pidof transmission-daemon >/dev/null; }
 
+bar() { pkill -RTMIN+23 dwmblocks 2>/dev/null; }
+
 start() {
 	running && return 0
 	if ! command -v transmission-daemon >/dev/null 2>&1; then
@@ -17,6 +19,7 @@ sudo pacman -S transmission-cli"
 		transmission-remote -l >/dev/null 2>&1 && break
 		sleep 0.2
 	done
+	bar
 	tell "Torrent service started."
 }
 
@@ -24,6 +27,11 @@ case ${1:-} in
 toggle)
 	if running; then
 		pidof transmission-daemon | xargs kill
+		for _ in $(seq 25); do
+			running || break
+			sleep 0.2
+		done
+		bar
 		tell "Torrent service stopped."
 	else
 		start

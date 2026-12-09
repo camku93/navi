@@ -37,6 +37,7 @@ feh
 libnotify
 xsettingsd
 xdg-utils
+desktop-file-utils
 brightnessctl
 udisks2
 maim
