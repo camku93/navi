@@ -80,17 +80,11 @@ static const int refreshrate = 120;  /* refresh rate (per second) for client mov
 static const Layout layouts[] = {
 	/* symbol     arrange function  drawn icon */
 	{ "",          tile,            IconTile },    /* first entry is default */
-	{ "\U000f003d", NULL,            IconNone },    /* no layout function means floating behavior */
-	{ "\U000f03a3", monocle,         IconNone },
+	{ "",          NULL,            IconFloat },   /* no layout function means floating behavior */
+	{ "",          monocle,         IconMonocle }, /* shows how many windows are on the tag */
 	{ "",          centeredmaster,  IconCenter },
 	{ "",          dwindle,         IconDwindle },
 	{ "",          spiral,          IconSpiral },
-};
-
-/* monocle shows the number of windows: 1 to 9, then 9+ */
-static const char *monoclesymbols[] = {
-	"\U000f03a6", "\U000f03a9", "\U000f03ac", "\U000f03ae", "\U000f03b0",
-	"\U000f03b5", "\U000f03b8", "\U000f03bb", "\U000f03be", "\U000f03c1",
 };
 
 /* key definitions */

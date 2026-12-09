@@ -118,7 +118,7 @@ typedef struct {
 	const Arg arg;
 } Key;
 
-enum { IconNone, IconTile, IconCenter, IconDwindle, IconSpiral };
+enum { IconNone, IconTile, IconCenter, IconDwindle, IconSpiral, IconFloat, IconMonocle };
 
 typedef struct {
 	const char *symbol;
@@ -220,7 +220,7 @@ static void monocle(Monitor *m);
 static void dwindle(Monitor *m);
 static void spiral(Monitor *m);
 static int ltwidth(Monitor *m);
-static void drawlticon(int x, int icon);
+static void drawlticon(Monitor *m, int x, int icon);
 static void motionnotify(XEvent *e);
 static void showtagpreview(Monitor *m, int i);
 static void takepreview(void);
@@ -1057,7 +1057,7 @@ drawbar(Monitor *m)
 	drw_setscheme(drw, scheme[SchemeLt]);
 	if (m->lt[m->sellt]->icon) {
 		drw_rect(drw, x, 0, w, bh, 1, 1);
-		drawlticon(x + lrpad / 2, m->lt[m->sellt]->icon);
+		drawlticon(m, x + lrpad / 2, m->lt[m->sellt]->icon);
 		x += w;
 	} else
 		x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
@@ -1622,37 +1622,176 @@ maprequest(XEvent *e)
 		manage(ev->window, &wa);
 }
 
-static const unsigned char icons[][5][4] = {
-	[IconTile] = { { 0, 0, 10, 14 }, { 12, 0, 12, 3 }, { 12, 5, 12, 4 }, { 12, 11, 12, 3 } },
-	[IconCenter] = { { 0, 0, 5, 6 }, { 0, 8, 5, 6 }, { 7, 0, 10, 14 }, { 19, 0, 5, 14 } },
-	[IconDwindle] = { { 0, 0, 10, 14 }, { 12, 0, 12, 6 }, { 12, 8, 5, 6 }, { 19, 8, 5, 2 }, { 19, 12, 5, 2 } },
-	[IconSpiral] = { { 0, 0, 10, 14 }, { 12, 0, 12, 6 }, { 19, 8, 5, 6 }, { 12, 12, 5, 2 }, { 12, 8, 5, 2 } },
-};
+static XGlyphInfo iconref;
+static int iconh, icong;
+static XftFont *iconfont;
+static void iconrect(int x, int y, int w, int h);
+
+static void
+iconfontopen(void)
+{
+	FcPattern *p;
+	FcResult r;
+	FcPattern *m;
+
+	if (iconfont || !drw->fonts->pattern || !(p = FcPatternDuplicate(drw->fonts->pattern)))
+		return;
+	FcPatternDel(p, FC_SIZE);
+	FcPatternDel(p, FC_PIXEL_SIZE);
+	FcPatternAddDouble(p, FC_PIXEL_SIZE, iconh * 0.8);
+	FcPatternDel(p, FC_WEIGHT);
+	FcPatternAddInteger(p, FC_WEIGHT, FC_WEIGHT_BOLD);
+	if ((m = XftFontMatch(drw->dpy, screen, p, &r)))
+		iconfont = XftFontOpenPattern(drw->dpy, m);
+	FcPatternDestroy(p);
+}
 
 static int
-iconscale(void)
+icontextwidth(const char *t)
 {
-	return MAX(1, drw->fonts->h / 18);
+	XGlyphInfo e;
+
+	iconfontopen();
+	if (!iconfont)
+		return TEXTW(t) - lrpad;
+	XftTextExtentsUtf8(drw->dpy, iconfont, (const FcChar8 *)t, strlen(t), &e);
+	return e.width;
+}
+
+static void
+icontext(int x, int y, int w, int h, const char *t)
+{
+	XGlyphInfo e;
+	XftDraw *d;
+
+	if (!iconfont) {
+		drw_text(drw, x, y, w, h, MAX(0, (w - icontextwidth(t)) / 2), t, 1);
+		return;
+	}
+	iconrect(x, y, w, h);
+	XftTextExtentsUtf8(drw->dpy, iconfont, (const FcChar8 *)t, strlen(t), &e);
+	d = XftDrawCreate(drw->dpy, drw->drawable, drw->visual, drw->cmap);
+	XftDrawStringUtf8(d, &drw->scheme[ColBg], iconfont,
+	                  x + (w - e.width) / 2 + e.x, y + (h - e.height) / 2 + e.y,
+	                  (const FcChar8 *)t, strlen(t));
+	XftDrawDestroy(d);
+}
+
+static void
+iconmetrics(void)
+{
+	const char *ref = "\U000f003d";
+	int h, d, best = 0;
+
+	if (iconh)
+		return;
+	XftTextExtentsUtf8(drw->dpy, drw->fonts->xfont, (const FcChar8 *)ref, strlen(ref), &iconref);
+	if (!iconref.height) {
+		iconref.height = drw->fonts->h * 3 / 5;
+		iconref.y = drw->fonts->xfont->ascent * 4 / 5;
+	}
+	icong = MAX(1, iconref.height / 9);
+	for (d = 0; d < 7 && !best; d++) {
+		h = iconref.height + (d % 2 ? -(d + 1) / 2 : d / 2);
+		if (h > 3 * icong && (h - 2 * icong) % 3 == 0 && (h - icong) % 2 == 0)
+			best = h;
+	}
+	iconh = best ? best : iconref.height;
+}
+
+static int
+iconwidth(Monitor *m)
+{
+	int w = iconh * 4 / 3;
+
+	if (m->lt[m->sellt]->icon == IconMonocle && *m->ltsymbol)
+		w = MAX(w, icontextwidth(m->ltsymbol) + 2 * icong + 4);
+	return w;
 }
 
 int
 ltwidth(Monitor *m)
 {
-	if (m->lt[m->sellt]->icon)
-		return 24 * iconscale() + lrpad;
-	return TEXTW(m->ltsymbol);
+	if (!m->lt[m->sellt]->icon)
+		return TEXTW(m->ltsymbol);
+	iconmetrics();
+	return iconwidth(m) + lrpad;
+}
+
+static void
+iconrect(int x, int y, int w, int h)
+{
+	if (w > 0 && h > 0)
+		drw_rect(drw, x, y, w, h, 1, 0);
 }
 
 void
-drawlticon(int x, int icon)
+drawlticon(Monitor *m, int x, int icon)
 {
-	int s = iconscale(), y = (bh - 14 * s) / 2, i;
-	const unsigned char *r;
+	int g, H, W, y, mw, rw, th, lh, a, b, i, s3, sh;
 
-	for (i = 0; i < 5; i++) {
-		r = icons[icon][i];
-		if (r[2])
-			drw_rect(drw, x + r[0] * s, y + r[1] * s, r[2] * s, r[3] * s, 1, 0);
+	iconmetrics();
+	g = icong;
+	H = iconh;
+	W = iconwidth(m);
+	y = (bh - (int)drw->fonts->h) / 2 + drw->fonts->xfont->ascent - iconref.y - (H - (int)iconref.height) / 2;
+	mw = W * 9 / 20;
+	if ((W - mw - 2 * g) % 2)
+		mw++;
+	rw = W - mw - g;
+	th = (H - g) / 2;
+	lh = H - g - th;
+	if ((lh - g) % 2 && (icon == IconDwindle || icon == IconSpiral)) {
+		lh++;
+		th--;
+	}
+	a = (rw - g) / 2;
+	b = rw - g - a;
+	sh = (lh - g) / 2;
+	switch (icon) {
+	case IconTile:
+		iconrect(x, y, mw, H);
+		s3 = (H - 2 * g) / 3;
+		for (i = 0; i < 3; i++)
+			iconrect(x + mw + g, y + i * (s3 + g), rw, i < 2 ? s3 : H - 2 * (s3 + g));
+		break;
+	case IconCenter:
+		a = W * 2 / 5;
+		if ((W - a - 2 * g) % 2)
+			a++;
+		b = (W - a - 2 * g) / 2;
+		iconrect(x, y, b, H);
+		iconrect(x + b + g, y, a, H);
+		iconrect(x + b + g + a + g, y, b, H);
+		break;
+	case IconDwindle:
+		iconrect(x, y, mw, H);
+		iconrect(x + mw + g, y, rw, th);
+		iconrect(x + mw + g, y + th + g, a, lh);
+		iconrect(x + mw + g + a + g, y + th + g, b, sh);
+		iconrect(x + mw + g + a + g, y + th + g + sh + g, b, lh - sh - g);
+		break;
+	case IconSpiral:
+		iconrect(x, y, mw, H);
+		iconrect(x + mw + g, y, rw, th);
+		iconrect(x + mw + g + a + g, y + th + g, b, lh);
+		iconrect(x + mw + g, y + th + g, a, sh);
+		iconrect(x + mw + g, y + th + g + sh + g, a, lh - sh - g);
+		break;
+	case IconFloat:
+		a = W * 5 / 8;
+		b = H * 2 / 3;
+		iconrect(x, y, a, b);
+		drw_rect(drw, x + W - a - g, y + H - b - g, a + g, b + g, 1, 1);
+		iconrect(x + W - a, y + H - b, a, b);
+		break;
+	case IconMonocle:
+		if (!*m->ltsymbol) {
+			iconrect(x, y, W, H);
+			break;
+		}
+		icontext(x, y, W, H, m->ltsymbol);
+		break;
 	}
 }
 
@@ -1730,8 +1869,10 @@ monocle(Monitor *m)
 	for (c = m->clients; c; c = c->next)
 		if (ISVISIBLE(c))
 			n++;
-	if (n > 0) /* override layout symbol */
-		snprintf(m->ltsymbol, sizeof m->ltsymbol, "%s", monoclesymbols[MIN(n, LENGTH(monoclesymbols)) - 1]);
+	if (n > 9)
+		snprintf(m->ltsymbol, sizeof m->ltsymbol, "9+");
+	else if (n > 0)
+		snprintf(m->ltsymbol, sizeof m->ltsymbol, "%u", n);
 	for (c = nexttiled(m->clients); c; c = nexttiled(c->next))
 		resize(c, m->wx + gappx, m->wy + gappx, m->ww - 2 * gappx - 2 * c->bw, m->wh - 2 * gappx - 2 * c->bw, 0);
 }
