@@ -118,9 +118,12 @@ typedef struct {
 	const Arg arg;
 } Key;
 
+enum { IconNone, IconTile, IconCenter, IconDwindle, IconSpiral };
+
 typedef struct {
 	const char *symbol;
 	void (*arrange)(Monitor *);
+	int icon;
 } Layout;
 
 struct Monitor {
@@ -214,6 +217,10 @@ static void manage(Window w, XWindowAttributes *wa);
 static void mappingnotify(XEvent *e);
 static void maprequest(XEvent *e);
 static void monocle(Monitor *m);
+static void dwindle(Monitor *m);
+static void spiral(Monitor *m);
+static int ltwidth(Monitor *m);
+static void drawlticon(int x, int icon);
 static void motionnotify(XEvent *e);
 static void showtagpreview(Monitor *m, int i);
 static void takepreview(void);
@@ -546,7 +553,7 @@ buttonpress(XEvent *e)
 		if (i < LENGTH(tags)) {
 			click = ClkTagBar;
 			arg.ui = 1 << i;
-		} else if (ev->x < x + TEXTW(selmon->ltsymbol))
+		} else if (ev->x < x + ltwidth(selmon))
                         click = ClkLtSymbol;
                 else if (ev->x > selmon->ww - 2 * BARPAD - statusw) {
                         x = selmon->ww - 2 * BARPAD - statusw;
@@ -1046,9 +1053,14 @@ drawbar(Monitor *m)
 				urg & 1 << i);
 		x += w;
 	}
-	w = TEXTW(m->ltsymbol);
+	w = ltwidth(m);
 	drw_setscheme(drw, scheme[SchemeLt]);
-	x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
+	if (m->lt[m->sellt]->icon) {
+		drw_rect(drw, x, 0, w, bh, 1, 1);
+		drawlticon(x + lrpad / 2, m->lt[m->sellt]->icon);
+		x += w;
+	} else
+		x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
 
 	if ((w = m->ww - 2 * BARPAD - tw - x) > bh) {
 		if (m->sel) {
@@ -1608,6 +1620,105 @@ maprequest(XEvent *e)
 		return;
 	if (!wintoclient(ev->window))
 		manage(ev->window, &wa);
+}
+
+static const unsigned char icons[][5][4] = {
+	[IconTile] = { { 0, 0, 10, 14 }, { 12, 0, 12, 3 }, { 12, 5, 12, 4 }, { 12, 11, 12, 3 } },
+	[IconCenter] = { { 0, 0, 5, 6 }, { 0, 8, 5, 6 }, { 7, 0, 10, 14 }, { 19, 0, 5, 14 } },
+	[IconDwindle] = { { 0, 0, 10, 14 }, { 12, 0, 12, 6 }, { 12, 8, 5, 6 }, { 19, 8, 5, 2 }, { 19, 12, 5, 2 } },
+	[IconSpiral] = { { 0, 0, 10, 14 }, { 12, 0, 12, 6 }, { 19, 8, 5, 6 }, { 12, 12, 5, 2 }, { 12, 8, 5, 2 } },
+};
+
+static int
+iconscale(void)
+{
+	return MAX(1, drw->fonts->h / 18);
+}
+
+int
+ltwidth(Monitor *m)
+{
+	if (m->lt[m->sellt]->icon)
+		return 24 * iconscale() + lrpad;
+	return TEXTW(m->ltsymbol);
+}
+
+void
+drawlticon(int x, int icon)
+{
+	int s = iconscale(), y = (bh - 14 * s) / 2, i;
+	const unsigned char *r;
+
+	for (i = 0; i < 5; i++) {
+		r = icons[icon][i];
+		if (r[2])
+			drw_rect(drw, x + r[0] * s, y + r[1] * s, r[2] * s, r[3] * s, 1, 0);
+	}
+}
+
+void
+dwindle(Monitor *m)
+{
+	unsigned int n, i;
+	int x = m->wx + gappx, y = m->wy + gappx, w = m->ww - 2 * gappx, h = m->wh - 2 * gappx, part;
+	Client *c;
+
+	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
+	for (i = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++) {
+		if (i + 1 == n) {
+			resize(c, x, y, w - 2 * c->bw, h - 2 * c->bw, 0);
+		} else if (w >= h) {
+			part = i ? w / 2 : w * m->mfact;
+			resize(c, x, y, part - gappx - 2 * c->bw, h - 2 * c->bw, 0);
+			x += part;
+			w -= part;
+		} else {
+			part = h / 2;
+			resize(c, x, y, w - 2 * c->bw, part - gappx - 2 * c->bw, 0);
+			y += part;
+			h -= part;
+		}
+	}
+}
+
+void
+spiral(Monitor *m)
+{
+	unsigned int n, i;
+	int x = m->wx + gappx, y = m->wy + gappx, w = m->ww - 2 * gappx, h = m->wh - 2 * gappx, part;
+	Client *c;
+
+	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
+	for (i = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++) {
+		if (i + 1 == n) {
+			resize(c, x, y, w - 2 * c->bw, h - 2 * c->bw, 0);
+			break;
+		}
+		switch (i % 4) {
+		case 0:
+			part = i ? w / 2 : w * m->mfact;
+			resize(c, x, y, part - gappx - 2 * c->bw, h - 2 * c->bw, 0);
+			x += part;
+			w -= part;
+			break;
+		case 1:
+			part = h / 2;
+			resize(c, x, y, w - 2 * c->bw, part - gappx - 2 * c->bw, 0);
+			y += part;
+			h -= part;
+			break;
+		case 2:
+			part = w / 2;
+			resize(c, x + w - part + gappx, y, part - gappx - 2 * c->bw, h - 2 * c->bw, 0);
+			w -= part;
+			break;
+		case 3:
+			part = h / 2;
+			resize(c, x, y + h - part + gappx, w - 2 * c->bw, part - gappx - 2 * c->bw, 0);
+			h -= part;
+			break;
+		}
+	}
 }
 
 void

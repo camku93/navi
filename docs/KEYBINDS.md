@@ -11,7 +11,7 @@
 | Super+q | Close focused window |
 | Super+Shift+space | Toggle floating for focused window |
 | Super+Shift+f | Toggle fullscreen for focused window |
-| Super+i / Super+d | More / fewer windows in master area |
+| Super+i / Super+o | More / fewer windows in master area |
 | Super+h / Super+l | Shrink / grow master area |
 
 ## Layouts and bar
@@ -20,6 +20,7 @@
 | --- | --- |
 | Super+t | Tile layout (again: back to normal) |
 | Super+Shift+t | Centered master layout |
+| Super+d / Super+Shift+d | Dwindle / spiral layout (windows split in halves) |
 | Super+f | Floating layout |
 | Super+Shift+m | Monocle layout |
 | Super+space | Toggle previous layout |

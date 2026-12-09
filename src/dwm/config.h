@@ -78,11 +78,13 @@ static const int lockfullscreen = 1; /* 1 will force focus on the fullscreen win
 static const int refreshrate = 120;  /* refresh rate (per second) for client move/resize */
 
 static const Layout layouts[] = {
-	/* symbol     arrange function */
-	{ "\U000f056e", tile },    /* first entry is default */
-	{ "\U000f003d", NULL },    /* no layout function means floating behavior */
-	{ "\U000f03a3", monocle },
-	{ "\U000f056d", centeredmaster },
+	/* symbol     arrange function  drawn icon */
+	{ "",          tile,            IconTile },    /* first entry is default */
+	{ "\U000f003d", NULL,            IconNone },    /* no layout function means floating behavior */
+	{ "\U000f03a3", monocle,         IconNone },
+	{ "",          centeredmaster,  IconCenter },
+	{ "",          dwindle,         IconDwindle },
+	{ "",          spiral,          IconSpiral },
 };
 
 /* monocle shows the number of windows: 1 to 9, then 9+ */
@@ -119,7 +121,7 @@ static const Key keys[] = {
 	{ MODKEY|ShiftMask,             XK_j,      movestack,      {.i = +1 } },
 	{ MODKEY|ShiftMask,             XK_k,      movestack,      {.i = -1 } },
 	{ MODKEY,                       XK_i,      incnmaster,     {.i = +1 } },
-	{ MODKEY,                       XK_d,      incnmaster,     {.i = -1 } },
+	{ MODKEY,                       XK_o,      incnmaster,     {.i = -1 } },
 	{ MODKEY,                       XK_h,      setmfact,       {.f = -0.05} },
 	{ MODKEY,                       XK_l,      setmfact,       {.f = +0.05} },
 	{ MODKEY,                       XK_z,	   zoom,           {0} },
@@ -131,6 +133,8 @@ static const Key keys[] = {
 	{ MODKEY|ShiftMask,		XK_f,	   togglefullscr,  {0} },
 	{ MODKEY|ShiftMask,             XK_m,      setlayout,      {.v = &layouts[2]} },
 	{ MODKEY|ShiftMask,             XK_t,      setlayout,      {.v = &layouts[3]} },
+	{ MODKEY,                       XK_d,      setlayout,      {.v = &layouts[4]} },
+	{ MODKEY|ShiftMask,             XK_d,      setlayout,      {.v = &layouts[5]} },
 	{ MODKEY,                       XK_space,  setlayout,      {0} },
 	{ MODKEY|ShiftMask,             XK_space,  togglefloating, {0} },
 	{ MODKEY,                       XK_0,      view,           {.ui = ~0 } },
