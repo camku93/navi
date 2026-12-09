@@ -73,7 +73,7 @@ enum { SchemeNorm, SchemeSel, SchemeLt }; /* color schemes */
 enum { NetSupported, NetWMName, NetWMState, NetWMCheck,
        NetWMFullscreen, NetActiveWindow, NetWMWindowType,
        NetWMWindowTypeDialog, NetClientList, NetLast }; /* EWMH atoms */
-enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMLast }; /* default atoms */
+enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMChangeState, WMLast }; /* default atoms */
 enum { ClkTagBar, ClkLtSymbol, ClkStatusText, ClkWinTitle,
        ClkClientWin, ClkRootWin, ClkLast }; /* clicks */
 
@@ -102,7 +102,7 @@ struct Client {
 	int basew, baseh, incw, inch, maxw, maxh, minw, minh, hintsvalid;
 	int bw, oldbw;
 	unsigned int tags;
-	int isfixed, isfloating, isurgent, neverfocus, oldstate, isfullscreen;
+	int isfixed, isfloating, isurgent, neverfocus, oldstate, isfullscreen, iconic;
 	int isscratch;
 	pid_t pid;
 	Client *next;
@@ -261,6 +261,9 @@ static void updatebarpos(Monitor *m);
 static void loadbarpos(void);
 static void loadtagicons(void);
 static void launchplace(Client *c);
+static int isgame(Window w);
+static void warp(int x, int y);
+static Monitor *motionmon;
 static pid_t winpid(Window w);
 static int iconskipped(const char *title);
 static int matchname(const char *s, const char *pat);
@@ -695,6 +698,10 @@ clientmessage(XEvent *e)
 	} else if (cme->message_type == netatom[NetActiveWindow]) {
 		if (c != selmon->sel && !c->isurgent)
 			seturgent(c, 1);
+	} else if (cme->message_type == wmatom[WMChangeState] && cme->data.l[0] == IconicState) {
+		c->iconic = 1;
+		setclientstate(c, IconicState);
+		grabbuttons(c, 0);
 	}
 }
 
@@ -756,15 +763,17 @@ configurerequest(XEvent *e)
 	if ((c = wintoclient(ev->window))) {
 		if (ev->value_mask & CWBorderWidth)
 			c->bw = ev->border_width;
+		else if (c->isfullscreen)
+			configure(c);
 		else if (c->isfloating || !selmon->lt[selmon->sellt]->arrange) {
 			m = c->mon;
 			if (ev->value_mask & CWX) {
 				c->oldx = c->x;
-				c->x = m->mx + ev->x;
+				c->x = ev->x;
 			}
 			if (ev->value_mask & CWY) {
 				c->oldy = c->y;
-				c->y = m->my + ev->y;
+				c->y = ev->y;
 			}
 			if (ev->value_mask & CWWidth) {
 				c->oldw = c->w;
@@ -774,9 +783,9 @@ configurerequest(XEvent *e)
 				c->oldh = c->h;
 				c->h = ev->height;
 			}
-			if ((c->x + c->w) > m->mx + m->mw && c->isfloating)
+			if ((c->x < m->mx || (c->x + c->w) > m->mx + m->mw) && c->isfloating)
 				c->x = m->mx + (m->mw / 2 - WIDTH(c) / 2); /* center in x direction */
-			if ((c->y + c->h) > m->my + m->mh && c->isfloating)
+			if ((c->y < m->my || (c->y + c->h) > m->my + m->mh) && c->isfloating)
 				c->y = m->my + (m->mh / 2 - HEIGHT(c) / 2); /* center in y direction */
 			if ((ev->value_mask & (CWX|CWY)) && !(ev->value_mask & (CWWidth|CWHeight)))
 				configure(c);
@@ -1109,6 +1118,10 @@ focus(Client *c)
 		attachstack(c);
 		grabbuttons(c, 1);
 		XSetWindowBorder(dpy, c->win, scheme[SchemeSel][ColBorder].pixel);
+		if (c->iconic) {
+			c->iconic = 0;
+			setclientstate(c, NormalState);
+		}
 		setfocus(c);
 	} else {
 		XSetInputFocus(dpy, root, RevertToPointerRoot, CurrentTime);
@@ -1141,10 +1154,9 @@ focusmon(const Arg *arg)
 	selmon = m;
 	focus(NULL);
 	if (m->sel)
-		XWarpPointer(dpy, None, root, 0, 0, 0, 0,
-		             m->sel->x + WIDTH(m->sel) / 2, m->sel->y + HEIGHT(m->sel) / 2);
+		warp(m->sel->x + WIDTH(m->sel) / 2, m->sel->y + HEIGHT(m->sel) / 2);
 	else
-		XWarpPointer(dpy, None, root, 0, 0, 0, 0, m->mx + m->mw / 2, m->my + m->mh / 2);
+		warp(m->mx + m->mw / 2, m->my + m->mh / 2);
 }
 
 void
@@ -1501,8 +1513,10 @@ void
 manage(Window w, XWindowAttributes *wa)
 {
 	Client *c, *t = NULL;
+	Monitor *m;
 	Window trans = None;
 	XWindowChanges wc;
+	int game = 0;
 
 	c = ecalloc(1, sizeof(Client));
 	c->win = w;
@@ -1521,6 +1535,10 @@ manage(Window w, XWindowAttributes *wa)
 	} else {
 		c->mon = selmon;
 		applyrules(c);
+		if ((game = isgame(w)) && (m = recttomon(wa->x, wa->y, wa->width, wa->height)) != c->mon) {
+			c->mon = m;
+			c->tags = m->tagset[m->seltags];
+		}
 	}
 
 	if (c->x + WIDTH(c) > c->mon->wx + c->mon->ww)
@@ -1556,12 +1574,18 @@ manage(Window w, XWindowAttributes *wa)
 		(unsigned char *) &(c->win), 1);
 	XMoveResizeWindow(dpy, c->win, c->x + 2 * sw, c->y, c->w, c->h); /* some windows require this */
 	setclientstate(c, NormalState);
+	if (game && c->mon != selmon) {
+		unfocus(selmon->sel, 0);
+		selmon = c->mon;
+	}
 	if (c->mon == selmon)
 		unfocus(selmon->sel, 0);
 	c->mon->sel = c;
 	arrange(c->mon);
 	XMapWindow(dpy, c->win);
 	focus(NULL);
+	if (game && selmon->sel == c)
+		warp(c->x + WIDTH(c) / 2, c->y + HEIGHT(c) / 2);
 }
 
 void
@@ -1604,7 +1628,6 @@ monocle(Monitor *m)
 void
 motionnotify(XEvent *e)
 {
-	static Monitor *mon = NULL;
 	Monitor *m;
 	XMotionEvent *ev = &e->xmotion;
 
@@ -1619,12 +1642,23 @@ motionnotify(XEvent *e)
 		}
 	if (ev->window != root)
 		return;
-	if ((m = recttomon(ev->x_root, ev->y_root, 1, 1)) != mon && mon) {
+	if ((m = recttomon(ev->x_root, ev->y_root, 1, 1)) != motionmon && motionmon && m != selmon) {
 		unfocus(selmon->sel, 1);
 		selmon = m;
 		focus(NULL);
 	}
-	mon = m;
+	motionmon = m;
+}
+
+void
+warp(int x, int y)
+{
+	XEvent ev;
+
+	XWarpPointer(dpy, None, root, 0, 0, 0, 0, x, y);
+	XSync(dpy, False);
+	while (XCheckMaskEvent(dpy, EnterWindowMask|PointerMotionMask, &ev));
+	motionmon = recttomon(x, y, 1, 1);
 }
 
 void
@@ -1969,16 +2003,21 @@ sendmon(Client *c, Monitor *m)
 {
 	if (c->mon == m)
 		return;
-	unfocus(c, 1);
+	if (!c->isfullscreen)
+		unfocus(c, 1);
 	detach(c);
 	detachstack(c);
 	c->mon = m;
 	c->tags = m->tagset[m->seltags]; /* assign tags of target monitor */
 	attach(c);
 	attachstack(c);
-	if (c->isfullscreen)
+	if (c->isfullscreen) {
 		resizeclient(c, m->mx, m->my, m->mw, m->mh);
-	focus(NULL);
+		selmon = m;
+		focus(c);
+		warp(m->mx + m->mw / 2, m->my + m->mh / 2);
+	} else
+		focus(NULL);
 	arrange(NULL);
 }
 
@@ -2140,6 +2179,7 @@ setup(void)
 	wmatom[WMDelete] = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
 	wmatom[WMState] = XInternAtom(dpy, "WM_STATE", False);
 	wmatom[WMTakeFocus] = XInternAtom(dpy, "WM_TAKE_FOCUS", False);
+	wmatom[WMChangeState] = XInternAtom(dpy, "WM_CHANGE_STATE", False);
 	netatom[NetActiveWindow] = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
 	wmpidatom = XInternAtom(dpy, "_NET_WM_PID", False);
 	netatom[NetSupported] = XInternAtom(dpy, "_NET_SUPPORTED", False);
@@ -2636,6 +2676,22 @@ haswindow(pid_t pid, Client *c)
 			if (d != c && d->pid == pid)
 				return 1;
 	return 0;
+}
+
+int
+isgame(Window w)
+{
+	XClassHint ch = { NULL, NULL };
+	int r;
+
+	if (!XGetClassHint(dpy, w, &ch))
+		return 0;
+	r = ch.res_class && !strncmp(ch.res_class, "steam_app_", 10);
+	if (ch.res_class)
+		XFree(ch.res_class);
+	if (ch.res_name)
+		XFree(ch.res_name);
+	return r;
 }
 
 void
