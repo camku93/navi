@@ -9,7 +9,8 @@ case $BLOCK_BUTTON in
 	14|15)
 		[ "$clock" = 24 ] && clock=12 || clock=24
 		mkdir -p "${conf%/*}"
-		echo "$clock" > "$conf" ;;
+		echo "$clock" > "$conf"
+		[ -x "$HOME/.local/bin/navi-gate-sync" ] && "$HOME/.local/bin/navi-gate-sync" ;;
 esac
 
 if [ "$clock" = 24 ]; then

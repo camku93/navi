@@ -278,6 +278,7 @@ EOF
 	fi
 
 	printf '%s\n' "$THEME" > "$OUT/current"
+	[ -x "$HOME/.local/bin/navi-gate-sync" ] && "$HOME/.local/bin/navi-gate-sync"
 	date +%s%N > "$OUT/stamp"
 }
 

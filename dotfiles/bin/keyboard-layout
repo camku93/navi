@@ -43,4 +43,5 @@ name=${choice%%"$tab"*}
 apply "$code" || { notify-send "Keyboard layout" "Couldn't switch to $name."; exit 1; }
 mkdir -p "${conf%/*}"
 printf '%s\n' "$code" > "$conf"
+[ -x "$HOME/.local/bin/navi-gate-sync" ] && "$HOME/.local/bin/navi-gate-sync"
 notify-send -h string:x-dunst-stack-tag:keyboard "Keyboard layout" "$name"
