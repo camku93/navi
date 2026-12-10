@@ -93,7 +93,7 @@
 | Super+Shift+F7 | Theme |
 | Super+Ctrl+F7 | Programs dark / light mode |
 | Super+Alt+F7 | Programs to start at login |
-| Super+F8 | Bluetooth (bluetui) |
+| Super+F8 / Super+Shift+F8 | Bluetooth (bluetui) / turn it on or off |
 | Super+F9 | Record screen, window, area or webcam, or stop |
 | Super+F10 | Microphone, webcam and keyboard layout |
 | Super+F11 | Toggle webcam preview (floating) |

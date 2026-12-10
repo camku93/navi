@@ -6,7 +6,8 @@ case $BLOCK_BUTTON in
 		devices=$(timeout 3 bluetoothctl devices Connected 2>/dev/null | cut -d' ' -f3-)
 		notify-send "Bluetooth" "${devices:-Nothing connected}" ;;
 	3) notify-send -- "Bluetooth" "- Click to manage devices
-- Middle click shows what's connected" ;;
+- Middle click shows what's connected
+- Super+Shift+F8 turns Bluetooth off" ;;
 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
 esac
 
