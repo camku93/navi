@@ -17,8 +17,12 @@ blocked() {
 service() {
 	if [ -d /run/systemd/system ]; then
 		echo "sudo systemctl enable --now bluetooth"
-	else
+	elif command -v rc-service >/dev/null 2>&1; then
 		echo "sudo rc-update add bluetooth default && sudo rc-service bluetooth start"
+	elif command -v dinitctl >/dev/null 2>&1; then
+		echo "sudo dinitctl enable bluetoothd"
+	else
+		echo "sudo ln -s /etc/runit/sv/bluetoothd /run/runit/service/"
 	fi
 }
 

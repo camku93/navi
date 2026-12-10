@@ -401,6 +401,8 @@ detect_init() {
 		INIT=openrc
 	elif command -v sv >/dev/null 2>&1; then
 		INIT=runit
+	elif command -v dinitctl >/dev/null 2>&1; then
+		INIT=dinit
 	fi
 	say "Init system: $INIT"
 }
@@ -421,6 +423,10 @@ enable_service() {
 			fi
 		done
 		warn "Could not enable $rv (no runit service directory found)" ;;
+	dinit)
+		[ -e "/etc/dinit.d/$orc" ] || { warn "Could not enable $orc (no dinit service found)"; return 0; }
+		[ -e "/etc/dinit.d/boot.d/$orc" ] && return 0
+		sudo dinitctl enable "$orc" >/dev/null 2>&1 || warn "Could not start $orc" ;;
 	*)
 		warn "Unknown init system: enable $sd yourself." ;;
 	esac
@@ -454,6 +460,10 @@ network_manager() {
 			done
 			break
 		done ;;
+	dinit)
+		for s in connmand wicd dhcpcd; do
+			[ -e "/etc/dinit.d/boot.d/$s" ] && others+=("$s")
+		done ;;
 	esac
 	if [ "${#others[@]}" -eq 0 ]; then
 		enable_service NetworkManager NetworkManager NetworkManager
@@ -463,11 +473,13 @@ network_manager() {
 		case $INIT in
 		openrc) sudo rc-update del "$s" default >/dev/null 2>&1 ;;
 		runit) sudo rm -f "$dir/$s" ;;
+		dinit) sudo rm -f "/etc/dinit.d/boot.d/$s" ;;
 		esac
 	done
 	case $INIT in
 	openrc) sudo rc-update add NetworkManager default >/dev/null 2>&1 ;;
 	runit) [ -d /etc/runit/sv/NetworkManager ] && sudo ln -sf /etc/runit/sv/NetworkManager "$dir/" ;;
+	dinit) [ -e /etc/dinit.d/NetworkManager ] && sudo ln -sf /etc/dinit.d/NetworkManager /etc/dinit.d/boot.d/NetworkManager ;;
 	esac
 	NETSWITCH=${others[*]}
 }
@@ -492,7 +504,7 @@ install_packages() {
 	done < "$NAVI_DIR/packages.txt"
 
 	case $INIT in
-	openrc|runit)
+	openrc|runit|dinit)
 		for p in networkmanager cups chrony elogind bluez; do
 			pacman -Si "$p-$INIT" >/dev/null 2>&1 && avail+=("$p-$INIT")
 		done ;;
