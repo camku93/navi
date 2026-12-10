@@ -403,6 +403,8 @@ detect_init() {
 		INIT=runit
 	elif command -v dinitctl >/dev/null 2>&1; then
 		INIT=dinit
+	elif command -v s6-rc >/dev/null 2>&1; then
+		INIT=s6
 	fi
 	say "Init system: $INIT"
 }
@@ -427,9 +429,70 @@ enable_service() {
 		[ -e "/etc/dinit.d/$orc" ] || { warn "Could not enable $orc (no dinit service found)"; return 0; }
 		[ -e "/etc/dinit.d/boot.d/$orc" ] && return 0
 		sudo dinitctl enable "$orc" >/dev/null 2>&1 || warn "Could not start $orc" ;;
+	s6)
+		local n
+		for n in "$orc" "$rv" ""; do
+			[ -n "$n" ] && s6_has "$n" && break
+		done
+		[ -n "$n" ] || { warn "Could not enable $orc (no s6 service found)"; return 0; }
+		if ! s6_enabled "$n"; then
+			s6_on "$n"
+			s6_apply
+		fi
+		sudo s6-rc -u change "$n" >/dev/null 2>&1 || warn "Could not start $n" ;;
 	*)
 		warn "Unknown init system: enable $sd yourself." ;;
 	esac
+}
+
+S6_DEFAULT=/etc/s6/adminsv/default/contents.d
+
+s6_new() {
+	command -v s6 >/dev/null 2>&1 && sudo s6 set status >/dev/null 2>&1
+}
+
+s6_state() {
+	sudo s6 set status 2>/dev/null | grep -m1 -e "^$1/" -e "^$1-srv/" | cut -d/ -f2
+}
+
+s6_has() {
+	if s6_new; then
+		[ -n "$(s6_state "$1")" ]
+	else
+		sudo s6-rc-db list all 2>/dev/null | grep -qx "$1"
+	fi
+}
+
+s6_enabled() {
+	if s6_new; then
+		[ "$(s6_state "$1")" = active ]
+	else
+		[ -e "$S6_DEFAULT/$1" ]
+	fi
+}
+
+s6_on() {
+	if s6_new; then
+		sudo s6 set enable "$1" >/dev/null 2>&1
+	else
+		sudo mkdir -p "$S6_DEFAULT" && sudo touch "$S6_DEFAULT/$1"
+	fi
+}
+
+s6_off() {
+	if s6_new; then
+		sudo s6 set disable "$1" >/dev/null 2>&1
+	else
+		sudo rm -f "$S6_DEFAULT/$1"
+	fi
+}
+
+s6_apply() {
+	if s6_new; then
+		sudo s6 set commit >/dev/null 2>&1 && sudo s6 live install >/dev/null 2>&1
+	else
+		sudo s6-db-reload >/dev/null 2>&1
+	fi || warn "Could not update s6's startup list"
 }
 
 arch_repos() {
@@ -464,6 +527,10 @@ network_manager() {
 		for s in connmand wicd dhcpcd; do
 			[ -e "/etc/dinit.d/boot.d/$s" ] && others+=("$s")
 		done ;;
+	s6)
+		for s in connmand wicd dhcpcd; do
+			s6_enabled "$s" && others+=("$s")
+		done ;;
 	esac
 	if [ "${#others[@]}" -eq 0 ]; then
 		enable_service NetworkManager NetworkManager NetworkManager
@@ -474,12 +541,16 @@ network_manager() {
 		openrc) sudo rc-update del "$s" default >/dev/null 2>&1 ;;
 		runit) sudo rm -f "$dir/$s" ;;
 		dinit) sudo rm -f "/etc/dinit.d/boot.d/$s" ;;
+		s6) s6_off "$s" ;;
 		esac
 	done
 	case $INIT in
 	openrc) sudo rc-update add NetworkManager default >/dev/null 2>&1 ;;
 	runit) [ -d /etc/runit/sv/NetworkManager ] && sudo ln -sf /etc/runit/sv/NetworkManager "$dir/" ;;
 	dinit) [ -e /etc/dinit.d/NetworkManager ] && sudo ln -sf /etc/dinit.d/NetworkManager /etc/dinit.d/boot.d/NetworkManager ;;
+	s6)
+		s6_has NetworkManager && s6_on NetworkManager
+		s6_apply ;;
 	esac
 	NETSWITCH=${others[*]}
 }
@@ -504,7 +575,7 @@ install_packages() {
 	done < "$NAVI_DIR/packages.txt"
 
 	case $INIT in
-	openrc|runit|dinit)
+	openrc|runit|dinit|s6)
 		for p in networkmanager cups chrony elogind bluez; do
 			pacman -Si "$p-$INIT" >/dev/null 2>&1 && avail+=("$p-$INIT")
 		done ;;
@@ -525,6 +596,7 @@ install_packages() {
 
 setup_services() {
 	say "Enabling services"
+	[ "$INIT" = s6 ] && s6_new && sudo s6 repository sync >/dev/null 2>&1
 	if [ "$INIT" != systemd ]; then
 		enable_service dbus dbus dbus
 		enable_service elogind elogind elogind

@@ -21,6 +21,10 @@ service() {
 		echo "sudo rc-update add bluetooth default && sudo rc-service bluetooth start"
 	elif command -v dinitctl >/dev/null 2>&1; then
 		echo "sudo dinitctl enable bluetoothd"
+	elif command -v s6 >/dev/null 2>&1; then
+		echo "sudo s6 enable bluetoothd && sudo s6 set commit && sudo s6 live install && sudo s6 start bluetoothd"
+	elif command -v s6-rc >/dev/null 2>&1; then
+		echo "sudo touch /etc/s6/adminsv/default/contents.d/bluetoothd && sudo s6-db-reload && sudo s6-rc -u change bluetoothd"
 	else
 		echo "sudo ln -s /etc/runit/sv/bluetoothd /run/runit/service/"
 	fi
