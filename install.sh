@@ -13,6 +13,7 @@ INIT=unknown
 
 LOG="$HOME/.local/state/navi/install.log"
 WARNINGS=()
+NETSWITCH=
 BUILD_FAILED=()
 UI=0
 [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && UI=1
@@ -425,9 +426,56 @@ enable_service() {
 	esac
 }
 
+arch_repos() {
+	[ "$(distro_id)" = artix ] || return 0
+	grep -q '^\[extra\]' /etc/pacman.conf && return 0
+	say "Turning on Arch's repositories for Artix"
+	sudo pacman -S --needed --noconfirm artix-archlinux-support || {
+		warn "Could not turn on Arch's repositories; some programs may be missing."
+		return 0
+	}
+	printf '\n[extra]\nInclude = /etc/pacman.d/mirrorlist-arch\n' | sudo tee -a /etc/pacman.conf >/dev/null
+	sudo pacman-key --populate archlinux >/dev/null 2>&1
+	sudo pacman -Sy --noconfirm || warn "Could not read Arch's repositories."
+}
+
+network_manager() {
+	local s others=() dir
+	case $INIT in
+	openrc)
+		for s in connmand connman wicd dhcpcd; do
+			rc-update show default 2>/dev/null | grep -qw "$s" && others+=("$s")
+		done ;;
+	runit)
+		for dir in /run/runit/service /etc/runit/runsvdir/default /var/service; do
+			[ -d "$dir" ] || continue
+			for s in connmand wicd dhcpcd; do
+				[ -e "$dir/$s" ] && others+=("$s")
+			done
+			break
+		done ;;
+	esac
+	if [ "${#others[@]}" -eq 0 ]; then
+		enable_service NetworkManager NetworkManager NetworkManager
+		return 0
+	fi
+	for s in "${others[@]}"; do
+		case $INIT in
+		openrc) sudo rc-update del "$s" default >/dev/null 2>&1 ;;
+		runit) sudo rm -f "$dir/$s" ;;
+		esac
+	done
+	case $INIT in
+	openrc) sudo rc-update add NetworkManager default >/dev/null 2>&1 ;;
+	runit) [ -d /etc/runit/sv/NetworkManager ] && sudo ln -sf /etc/runit/sv/NetworkManager "$dir/" ;;
+	esac
+	NETSWITCH=${others[*]}
+}
+
 update_system() {
 	[ "${NAVI_SKIP_UPDATE:-0}" = 1 ] && return 0
 	sudo pacman -Syu --noconfirm || warn "System update failed, continuing."
+	arch_repos
 }
 
 install_packages() {
@@ -469,7 +517,7 @@ setup_services() {
 		enable_service dbus dbus dbus
 		enable_service elogind elogind elogind
 	fi
-	enable_service NetworkManager NetworkManager NetworkManager
+	network_manager
 	enable_service cups cupsd cupsd
 	enable_service bluetooth bluetoothd bluetoothd
 	local chrony_rc=chronyd
@@ -673,6 +721,8 @@ record_install() {
 }
 
 next_lines() {
+	[ -n "$NETSWITCH" ] && printf '%s\n' "Networking switches from $NETSWITCH to NetworkManager when you restart." \
+		"On Wi-Fi, connect again with Super+n after restarting."
 	if has_display_manager; then
 		printf '%s\n' "Log out, then pick Navi on your login screen."
 	else
@@ -697,6 +747,17 @@ summary() {
 }
 
 FIN=() NEXT=()
+add_fin() {
+	local mark=$1 pre=$2 line first=1
+	while IFS= read -r line; do
+		if [ $first -eq 1 ]; then
+			FIN+=("$mark|$pre$line")
+			first=0
+		else
+			FIN+=("    |$pre$line")
+		fi
+	done < <(printf '%s\n' "$3" | fold -s -w 60)
+}
 draw_finish() {
 	local r=13 i h
 	h=$(( 18 + ${#FIN[@]} + ${#NEXT[@]} ))
@@ -723,18 +784,19 @@ finish() {
 	local w ok="${ACC}[ok]${OFF}" bad="${BAD}[!!]${OFF}"
 	if [ $UI -eq 1 ]; then
 		if [ "${#MISSING[@]}" -eq 0 ]; then
-			FIN+=("$ok|All $(package_count) packages installed")
+			add_fin "$ok" "" "All $(package_count) packages installed"
 		else
-			FIN+=("$bad|Could not install: ${MISSING[*]}" "    |${DIM}Install them another way if you want them.")
+			add_fin "$bad" "" "Could not install: ${MISSING[*]}"
+			add_fin "    " "$DIM" "Install them another way if you want them."
 		fi
 		if [ "${#BUILD_FAILED[@]}" -eq 0 ]; then
-			FIN+=("$ok|dwm, st, dwmblocks and slock built")
+			add_fin "$ok" "" "dwm, st, dwmblocks and slock built"
 		else
-			FIN+=("$bad|Could not build: ${BUILD_FAILED[*]}")
+			add_fin "$bad" "" "Could not build: ${BUILD_FAILED[*]}"
 		fi
-		FIN+=("$ok|Configs copied")
+		add_fin "$ok" "" "Configs copied"
 		for w in "${WARNINGS[@]}"; do
-			FIN+=("$bad|$w")
+			add_fin "$bad" "" "$w"
 		done
 		mapfile -t NEXT < <(next_lines)
 		while read -rsn1 -t 0.05 _; do :; done
