@@ -336,7 +336,3 @@ Super+u updates the whole system, and Super+Shift+u updates Navi. Navi's update 
 ## Uninstalling
 
 `navi-uninstall` puts back the configs you had before Navi and moves Navi's own files to `~/.navi-uninstalled-DATE`, so nothing is lost. It also removes dwm, st, dwmblocks and slock, the Navi login session and the tty1 startup lines. Your packages, `~/navi`, your backups and folders like `~/Documents` stay. Log out right after.
-
-## Bugs
-
-If you find a bug, report it on GitHub: <https://github.com/camku93/navi/issues>
