@@ -20,7 +20,8 @@
 | --- | --- |
 | Super+t | Tile layout (again: back to normal) |
 | Super+Shift+t | Centered master layout |
-| Super+d / Super+Shift+d | Dwindle / spiral layout (windows split in halves) |
+| Super+d | Dwindle layout (windows split in halves) |
+| Super+Shift+d | Spiral layout (halves curling inward) |
 | Super+f | Floating layout |
 | Super+Shift+m | Monocle layout |
 | Super+space | Toggle previous layout |
@@ -82,7 +83,8 @@
 
 | Key | Action |
 | --- | --- |
-| Super+F1 / Super+Shift+F1 | Navi guide / this keybind guide |
+| Super+F1 | Navi guide |
+| Super+Shift+F1 | Keybind guide |
 | Super+F2 | Config files menu |
 | Super+F3 | File search |
 | Super+F5 | Mount USB, disc or phone |
@@ -93,7 +95,8 @@
 | Super+Shift+F7 | Theme |
 | Super+Ctrl+F7 | Programs dark / light mode |
 | Super+Alt+F7 | Programs to start at login |
-| Super+F8 / Super+Shift+F8 | Bluetooth (bluetui) / turn it on or off |
+| Super+F8 | Bluetooth (bluetui) |
+| Super+Shift+F8 | Bluetooth on/off |
 | Super+F9 | Record screen, window, area or webcam, or stop |
 | Super+F10 | Microphone, webcam and keyboard layout |
 | Super+F11 | Toggle webcam preview (floating) |
