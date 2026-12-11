@@ -1,6 +1,6 @@
 # A Guide to Navi
 
-This guide opens in zathura, Navi's PDF reader. Use vim keys (h/j/k/l) to navigate, and / searches for specific text. + and - will zoom in and out. Pages open fitted to the window's width; press a to fit the whole page, and s to go back to fitting the width. Super+Shift+f toggles fullscreen, and q quits.
+This guide opens in zathura. Use vim keys (h/j/k/l) to navigate, and / searches for specific text. + and - will zoom in and out. Pages open fitted to the window's width; press a to fit the whole page, and s to go back to fitting the width. Super+Shift+f toggles fullscreen, and q quits.
 
 ## Introduction - The philosophy of Navi
 
