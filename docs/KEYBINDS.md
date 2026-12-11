@@ -136,10 +136,10 @@
 
 | Key | Action |
 | --- | --- |
-| Alt+Up | Scroll up one line |
-| Alt+Down | Scroll down one line |
+| Alt+Up / Alt+k | Scroll up one line |
+| Alt+Down / Alt+j | Scroll down one line |
 | Alt+u / Shift+PageUp | Scroll up one page |
-| Shift+PageDown | Scroll down one page |
+| Alt+d / Shift+PageDown | Scroll down one page |
 
 ## Font size
 
@@ -158,8 +158,44 @@
 | Alt+s | Decrease transparency |
 | Alt+a | Increase transparency |
 
-## Wallpaper
+## lf (file manager)
 
 | Key | Action |
 | --- | --- |
-| b (in lf) | Set the selected image as your wallpaper |
+| h / j / k / l or arrows | Up a folder, down, up, open |
+| gg / G | Top or bottom of the list |
+| gh | Home folder |
+| Space | Select a file and move down |
+| v / u | Select everything else / unselect all |
+| y / d / p | Copy / cut / paste selected files |
+| c | Forget what was copied or cut |
+| r | Rename |
+| b | Set the selected image as your wallpaper |
+| / then n / N | Search, next / previous match |
+| f | Jump to the next file starting with a letter |
+| zh | Show or hide hidden files |
+| e | Open the file in Vim |
+| w | Shell in the current folder (exit to go back) |
+| :delete | Delete the selected files, after asking |
+| F1 | lf's manual |
+| q | Quit |
+
+## ncmpcpp (music player)
+
+| Key | Action |
+| --- | --- |
+| 1 / 2 / 4 | Playlist / music folder / library |
+| Up / Down | Move |
+| Enter | Play the song, or open the folder |
+| Space | Add to the playlist |
+| p / s | Pause / stop |
+| > / < | Next / previous song |
+| f / b | Skip forward / back in the song |
+| + / - | Volume |
+| r / z | Repeat / random |
+| Delete / c | Remove from the playlist / clear it |
+| / | Search the list |
+| u | Look for new music after adding some |
+| l / i | Lyrics / song info |
+| F1 | Every key |
+| q | Quit |
