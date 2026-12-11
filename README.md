@@ -21,7 +21,7 @@ This installs everything.
 
 ## After installation
 
-- **Super+F1** opens the keybinds guide.
+- **Super+F1** opens the Navi guide, and **Super+Shift+F1** opens just the keybinds.
 - Neomutt is installed but not set up. When you want it: `mw -a you@example.com`
 - **Super+u** for updating your system.
 

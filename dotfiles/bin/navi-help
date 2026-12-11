@@ -1,7 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-guide="$HOME/Documents/Navi-Keybinds.pdf"
 repo=$(cat "$HOME/.config/navi/repo" 2>/dev/null)
-[ -f "$guide" ] || guide="${repo:-$HOME/navi}/docs/KEYBINDS.pdf"
+case ${1:-} in
+keys) guide="$HOME/Documents/Navi-Keybinds.pdf" file=KEYBINDS.pdf ;;
+*) guide="$HOME/Documents/Navi-About.pdf" file=ABOUT.pdf ;;
+esac
+[ -f "$guide" ] || guide="${repo:-$HOME/navi}/docs/$file"
 exec navi-reader "$guide"

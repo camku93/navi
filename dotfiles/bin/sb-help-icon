@@ -6,7 +6,9 @@ icon_help=$(printf '\U000f0625')
 
 case $BLOCK_BUTTON in
 	1) setsid -f navi-help ;;
-	3) notify-send -- "Help" "- Click to open the keybind guide" ;;
+	2) setsid -f navi-help keys ;;
+	3) notify-send -- "Help" "- Click to open the Navi guide
+- Middle click to open the keybind guide" ;;
 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
 esac
 

@@ -858,7 +858,7 @@ draw_finish() {
 		r=$(( r + 1 ))
 		put $r "$DIM" "$i"
 	done
-	put $(( r + 1 )) "$DIM" "Press Super+F1 any time for the keybind guide."
+	put $(( r + 1 )) "$DIM" "Press Super+F1 any time for the Navi guide."
 	put $(( r + 3 )) "$FNT" "$RULE"
 	put $(( r + 5 )) "$SEL" " Done "
 	at $(( r + 5 )) 21; printf '%sFull log: %s%s' "$FNT" "${LOG/#$HOME/\~}" "$OFF"

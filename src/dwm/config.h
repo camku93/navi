@@ -154,6 +154,7 @@ static const Key keys[] = {
 	{ Mod4Mask,			XK_BackSpace, spawn,	   SHCMD("power-menu") },
         { Mod4Mask,			XK_F2,     spawn,          SHCMD("dotfiles-menu") },
 	{ Mod4Mask, 			XK_F1,     spawn, 	   SHCMD("navi-help") },
+	{ Mod4Mask|ShiftMask,		XK_F1,     spawn,	   SHCMD("navi-help keys") },
 	{ Mod4Mask,			XK_F3,	   spawn,          SHCMD("file-search") },
         { Mod4Mask,			XK_F4,	   spawn,	   SHCMD("display-switch") },
 	{ Mod4Mask,			XK_F5,	   spawn,	   SHCMD("usb-mount") },

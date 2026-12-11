@@ -82,7 +82,7 @@
 
 | Key | Action |
 | --- | --- |
-| Super+F1 | Open this guide |
+| Super+F1 / Super+Shift+F1 | Navi guide / this keybind guide |
 | Super+F2 | Config files menu |
 | Super+F3 | File search |
 | Super+F5 | Mount USB, disc or phone |
@@ -110,7 +110,7 @@
 | Key | Action |
 | --- | --- |
 | Super+Escape | Lock screen |
-| Super+BackSpace | Power menu |
+| Super+Backspace | Power menu |
 | Super+` | Show the last notification again |
 | Super+Shift+` | Close all notifications |
 | Super+Ctrl+` | Do not disturb on/off |
