@@ -2962,7 +2962,13 @@ launchplace(Client *c)
 		if ((fresh = freshlaunch(id)))
 			id = fresh;
 	} else {
-		for (depth = 1, p = parentpid(p); p > 1 && depth < 8; depth++, p = parentpid(p))
+		for (depth = 1, p = parentpid(p); p > 1 && depth < 8; depth++, p = parentpid(p)) {
+			/* a program with several windows: use the focused one */
+			if ((d = selmon->sel) && d->pid == p && !d->isscratch) {
+				c->mon = d->mon;
+				c->tags = d->tags;
+				return;
+			}
 			for (m = mons; m; m = m->next)
 				for (d = m->clients; d; d = d->next)
 					if (d->pid == p && !d->isscratch) {
@@ -2970,6 +2976,7 @@ launchplace(Client *c)
 						c->tags = d->tags;
 						return;
 					}
+		}
 	}
 	if (!id)
 		return;
