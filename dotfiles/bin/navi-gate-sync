@@ -12,10 +12,18 @@ layout=$(head -n 1 "$HOME/.config/navi/keyboard" 2>/dev/null)
 clock=$(head -n 1 "$HOME/.config/navi/clock" 2>/dev/null)
 [ "$clock" = 24 ] || clock=12
 
+# A theme picked with navi-gate --theme writes follow=no; keep it instead of Navi's.
+keep=
+grep -qx 'follow=no' "$f" && keep=$(grep -E '^(theme|base|text|dim|accent|warn|border|follow)=' "$f")
+
 {
-	printf 'theme=%s\n' "$navi_theme"
-	printf 'base=%s\ntext=%s\ndim=%s\n' "$navi_base" "$navi_text" "$navi_dim"
-	printf 'accent=%s\nwarn=%s\nborder=%s\n' "$navi_accent" "$navi_warn" "$navi_border"
+	if [ -n "$keep" ]; then
+		printf '%s\n' "$keep"
+	else
+		printf 'theme=%s\n' "$navi_theme"
+		printf 'base=%s\ntext=%s\ndim=%s\n' "$navi_base" "$navi_text" "$navi_dim"
+		printf 'accent=%s\nwarn=%s\nborder=%s\n' "$navi_accent" "$navi_warn" "$navi_border"
+	fi
 	[ -n "$layout" ] && printf 'layout=%s\n' "$layout"
 	printf 'clock=%s\n' "$clock"
 } > "$f"
