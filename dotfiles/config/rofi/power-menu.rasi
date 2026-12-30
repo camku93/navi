@@ -5,17 +5,21 @@ configuration {
 	hover-select: true;
 	me-select-entry: "";
 	me-accept-entry: "MousePrimary";
+	kb-move-char-back: "Control+b";
+	kb-move-char-forward: "Control+f";
+	kb-row-left: "Left";
+	kb-row-right: "Right";
 }
 
 window {
-	location: northeast;
-	anchor: northeast;
-	width: 11em;
+	location: center;
+	anchor: center;
+	width: 29.9em;
 	background-color: @navi-bg;
 	border: 2px;
 	border-color: @navi-accent;
 	border-radius: 0px;
-	padding: 0.5em;
+	padding: 0.8em;
 }
 
 mainbox {
@@ -24,39 +28,42 @@ mainbox {
 }
 
 listview {
-	lines: 4;
+	columns: 3;
+	lines: 2;
+	flow: horizontal;
+	fixed-height: true;
+	scrollbar: false;
 	background-color: transparent;
-	spacing: 0.25em;
+	spacing: 0.7em;
+}
+
+element {
+	padding: 0.7em;
+	border-radius: 0px;
+	cursor: pointer;
 }
 
 element normal.normal {
-	background-color: transparent;
+	background-color: @navi-muted;
 	text-color: @navi-text;
-	padding: 0.4em;
-	border-radius: 0px;
 }
 
 element alternate.normal {
-	background-color: transparent;
+	background-color: @navi-muted;
 	text-color: @navi-text;
-	padding: 0.4em;
-	border-radius: 0px;
 }
 
 element selected.normal {
 	background-color: @navi-selected;
 	text-color: @navi-selected-text;
-	padding: 0.4em;
-	border-radius: 0px;
 }
 
 element-text {
-	background-color: inherit;
+	background-color: transparent;
 	text-color: inherit;
-}
-
-element-icon {
-	background-color: inherit;
+	horizontal-align: 0.5;
+	vertical-align: 0.5;
+	cursor: inherit;
 }
 
 error-message {
@@ -68,5 +75,3 @@ textbox {
 	background-color: transparent;
 	text-color: @navi-text;
 }
-
-@import "navi-position.rasi"

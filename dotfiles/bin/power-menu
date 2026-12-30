@@ -1,21 +1,48 @@
 #!/bin/sh
 
+button() {
+	printf '<span size="250%%">%b</span>\n%s\037' "$1" "$2"
+}
+
+can_hibernate() {
+	dbus-send --system --print-reply=literal --dest=org.freedesktop.login1 /org/freedesktop/login1 \
+		org.freedesktop.login1.Manager.CanHibernate 2>/dev/null | grep -qw yes
+}
+
+hibernate= columns=5 lines=1 width=47.85em
+can_hibernate && hibernate=1 columns=3 lines=2 width=29.9em
+
 paused=$(dunstctl is-paused 2>/dev/null)
 dunstctl set-paused true 2>/dev/null
-choice="$(printf 'Reboot\nPower Off\nLog Out\nSleep\n' | rofi -dmenu -theme ~/.config/rofi/power-menu.rasi -p "")"
+choice=$({
+	button '\0363\0260\0214\0276' "Lock"
+	button '\0363\0260\0215\0203' "Log Out"
+	button '\0363\0260\0244\0204' "Sleep"
+	[ -n "$hibernate" ] && button '\0363\0260\0234\0227' "Hibernate"
+	button '\0363\0260\0234\0211' "Reboot"
+	button '\0363\0260\0220\0245' "Power Off"
+} | rofi -dmenu -i -no-custom -markup-rows -sep '\x1f' -eh 4 -p "" \
+	-theme ~/.config/rofi/power-menu.rasi \
+	-theme-str "window { width: $width; } listview { columns: $columns; lines: $lines; }" | tail -n 1)
 [ "$paused" = false ] && dunstctl set-paused false
 
 case "$choice" in
-	"Reboot")
-		sudo reboot
-		;;
-	"Power Off")
-		sudo poweroff
+	"Lock")
+		navi-lock
 		;;
 	"Log Out")
 		pkill -x dwm
 		;;
 	"Sleep")
 		loginctl suspend || systemctl suspend || { setsid -f navi-lock; sleep 1; sudo zzz; }
+		;;
+	"Hibernate")
+		loginctl hibernate || systemctl hibernate
+		;;
+	"Reboot")
+		sudo reboot
+		;;
+	"Power Off")
+		sudo poweroff
 		;;
 esac
