@@ -1,6 +1,7 @@
 @import "navi-scale.rasi"
 
 configuration {
+	font: "JetBrainsMono Nerd Font Propo 11";
 	hover-select: true;
 	me-select-entry: "";
 	me-accept-entry: "MousePrimary";

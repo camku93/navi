@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. ~/.local/bin/bar-colors.sh
+
+bar_hidden memory && exit
+
+case $BLOCK_BUTTON in
+	1) setsid -f "$TERMINAL" -e navi-colors htop ;;
+	3) notify-send -- "Memory" "- Shows how much memory is in use
+- Click to open htop" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+used=$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (t) print int(100 * (t - a) / t + 0.5) }' /proc/meminfo)
+
+bar_block "$(printf '\363\260\215\233')" "$used%"

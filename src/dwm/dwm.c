@@ -23,6 +23,8 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <poll.h>
+#include <limits.h>
 #include <locale.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -37,6 +39,8 @@
 #include <X11/keysym.h>
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
+#include <X11/extensions/shape.h>
+#include <X11/extensions/Xdamage.h>
 #include <X11/Xlib.h>
 #include <X11/XKBlib.h>
 #include <X11/Xproto.h>
@@ -63,8 +67,7 @@
 #define HEIGHT(X)               ((X)->h + 2 * (X)->bw)
 #define TAGMASK                 ((1 << LENGTH(tags)) - 1)
 #define TEXTW(X)                (drw_fontset_getwidth(drw, (X)) + lrpad)
-#define TAGNAME(I)              (usetagicons ? tagicons[I] : tags[I])
-#define BARPAD                  (floatbar ? gappx : 0)
+#define BARPAD                  (floatbar ? bargap : 0)
 #define OPAQUE                  0xffU
 
 /* enums */
@@ -73,9 +76,39 @@ enum { SchemeNorm, SchemeSel, SchemeLt }; /* color schemes */
 enum { NetSupported, NetWMName, NetWMState, NetWMCheck,
        NetWMFullscreen, NetActiveWindow, NetWMWindowType,
        NetWMWindowTypeDialog, NetClientList, NetLast }; /* EWMH atoms */
+enum { TagNumbers, TagIcons, TagDots, TagHollow, TagStretched, TagRoman, TagNumberIcon };
+enum { MarkBlock, MarkRounded, MarkOutline, MarkUnder, MarkTop, MarkColor, MarkArrow };
+enum { PlaceLeft, PlaceMiddle, PlaceRight, PlaceOff };
+enum { OpenWithIcons, OpenAlways, OpenNever };
+enum { SpaceFilled, SpaceGone, SpaceShort };
+enum { LightInstant, LightSlide, LightFade, LightStretch };
+enum { TagBack = 1, TagText = 2 };
+enum { AlertOff, AlertTag, AlertWindow, AlertBoth };
+enum { RightDefault, RightDots, RightLines, RightSpaces, RightBoxes, RightArrows };
+enum { SigTitle = 0, SigDivider = 31 };
+enum { MotionNormal, MotionNone, MotionShow, MotionNext, MotionPrev, MotionHide, MotionHideNext, MotionHidePrev, MotionWait, MotionOpen };
 enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMChangeState, WMLast }; /* default atoms */
 enum { ClkTagBar, ClkLtSymbol, ClkStatusText, ClkWinTitle,
        ClkClientWin, ClkRootWin, ClkLast }; /* clicks */
+
+#define CONTROLS "\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017" \
+	"\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037"
+
+typedef struct {
+	char *text;
+	int sig, x, w;
+} Segment;
+
+typedef struct {
+	char text[4096];
+	Segment seg[64];
+	int n, w, style;
+} Side;
+
+typedef struct {
+	int tags, tagw, lt, ltw;
+	int left, middle, midw, right, title, titlew, full;
+} Spots;
 
 typedef union {
 	int i;
@@ -103,6 +136,9 @@ struct Client {
 	int bw, oldbw;
 	unsigned int tags;
 	int isfixed, isfloating, isurgent, neverfocus, oldstate, isfullscreen, iconic;
+	int shown, motion, waiting;
+	long long due, alerted;
+	Damage damage;
 	int isscratch;
 	pid_t pid;
 	Client *next;
@@ -131,7 +167,7 @@ struct Monitor {
 	float mfact;
 	int nmaster;
 	int num;
-	int by;               /* bar geometry */
+	int bx, by, bw;       /* bar geometry */
 	int mx, my, mw, mh;   /* screen size */
 	int wx, wy, ww, wh;   /* window area  */
 	unsigned int seltags;
@@ -147,6 +183,13 @@ struct Monitor {
 	Window tagwin;
 	Pixmap *tagmap;
 	int previewtag;
+	XRectangle shape[5];
+	int shapes;
+	unsigned int lit;
+	int litx, litw, fromx, fromw, sliding;
+	int parts[32], from[32];
+	double progress, lead, trail;
+	long long litstart, litframe;
 	const Layout *lt[2];
 };
 
@@ -186,6 +229,14 @@ static void detach(Client *c);
 static void detachstack(Client *c);
 static Monitor *dirtomon(int dir);
 static void drawbar(Monitor *m);
+static void drawmark(int x, int w, int part);
+static void drawtag(Monitor *m, unsigned int i, int x, int w, int after, int occupied, int urgent, int part, int draw);
+static void blendcolor(Clr *dst, Clr *a, Clr *b, int part);
+static double ease(double t);
+static int nextframe(int left);
+static int tagpart(Monitor *m, unsigned int i);
+static int stretch(Monitor *m, unsigned int i);
+static void updatelight(Monitor *m);
 static void drawbars(void);
 static int statustextw(const char *stext);
 static int statuscolor(Clr *dest, const char *s);
@@ -219,6 +270,7 @@ static void maprequest(XEvent *e);
 static void monocle(Monitor *m);
 static void dwindle(Monitor *m);
 static void spiral(Monitor *m);
+static int ltshift(void);
 static int ltwidth(Monitor *m);
 static void drawlticon(Monitor *m, int x, int icon);
 static void motionnotify(XEvent *e);
@@ -227,6 +279,22 @@ static void takepreview(void);
 static int tagatx(Monitor *m, int x);
 static void movemouse(const Arg *arg);
 static void movestack(const Arg *arg);
+static void damagenotify(XEvent *e);
+static int hold(Client *c);
+static void dropdamage(Client *c);
+static long long msec(void);
+static void release(Client *c);
+static int releasedue(void);
+static Spots barspots(Monitor *m);
+static void mixcolor(Clr *dst, Clr *a, Clr *b, int part);
+static int brightness(Clr *c);
+static Clr *readable(Clr *back);
+static void drawside(int place, int x0);
+static void splitside(int place);
+static int placeof(int sig);
+static int sidesig(int place, int x);
+static void shapebar(Monitor *m, Spots *at);
+static void statustext(int x, int w, int bh, const char *text);
 static Client *nexttiled(Client *c);
 static void pop(Client *c);
 static void propertynotify(XEvent *e);
@@ -248,8 +316,11 @@ static void peektag(const Arg *arg);
 static void setlayout(const Arg *arg);
 static void shiftview(const Arg *arg);
 static void setmfact(const Arg *arg);
+static void setmotion(Client *c, int motion);
 static void setup(void);
 static void seturgent(Client *c, int urg);
+static void setalert(Client *c, int urg);
+static int taghop(Monitor *m, unsigned int i);
 static void showhide(Client *c);
 static void sigstatusbar(const Arg *arg);
 static void spawn(const Arg *arg);
@@ -275,11 +346,18 @@ static pid_t winpid(Window w);
 static int iconskipped(const char *title);
 static int matchname(const char *s, const char *pat);
 static void savebarpos(void);
+static void tagback(Monitor *m, unsigned int i, int urgent, int part, Clr *back);
+static int tagdot(void);
+static int taglook(void);
+static const char *tagname(unsigned int i);
 static int tagshown(Monitor *m, unsigned int occ, unsigned int i);
+static int tagtip(void);
+static int tagwidth(Monitor *m, unsigned int i);
 static void toggletagicons(const Arg *arg);
 static void togglebarpos(const Arg *arg);
 static void togglebarfloat(const Arg *arg);
 static void resizebarwin(Monitor *m);
+static void setround(Window w, long round);
 static void xinitvisual(void);
 static void updatebars(void);
 static void updateclientlist(void);
@@ -287,6 +365,12 @@ static int updategeom(void);
 static void updatenumlockmask(void);
 static void updatesizehints(Client *c);
 static void loadxrdb(void);
+static void loadfonts(void);
+static void resizebars(void);
+static void resizeborders(void);
+static void stacktiled(Monitor *m);
+static int resourcenumber(XrmDatabase db, const char *name, int fallback, int min, int max);
+static int resourcechoice(XrmDatabase db, const char *name, const char **choices, int n);
 static void reloadcolors(void);
 static void updatestatus(void);
 static void updatetitle(Client *c);
@@ -303,8 +387,21 @@ static void zoom(const Arg *arg);
 
 /* variables */
 static const char broken[] = "broken";
-static char stext[1024];
-static int statusw;
+static char stext[4096];
+static Side sides[3];
+static Clr *statusflat;
+static int barright = RightDefault;
+static const char *rights[] = { "default", "dots", "lines", "spaces", "colored-boxes", "arrows" };
+static const char *separators[] = { "", " · ", " | ", "  ", "", "" };
+static unsigned int hiddensigs, leftsigs = 1, middlesigs;
+static int glow, light, lighttime = 300;
+static double easing[4] = { 0.35, 0, 0.25, 1 };
+static int alerts, lift;
+static const char *alertnames[] = { "off", "tag", "window", "both" };
+static const char *lights[] = { "instant", "slide", "fade", "stretch" };
+static int barspace, layouticon = 1, tagplace = PlaceLeft;
+static int opentags = OpenWithIcons;
+static const char *opens[] = { "with-icons", "always", "never" };
 static Visual *visual;
 static int depth;
 static Colormap cmap;
@@ -345,9 +442,26 @@ static Drw *drw;
 static Monitor *mons, *selmon;
 static Window root, wmcheckwin;
 static int previewhidden = 0;
+static int viewmotion = MotionShow;
+static Client *arriving = NULL, *measured = NULL;
+static int damagebase, animated;
+static Client *dragged;
 static unsigned int peekkey = 0;
 static int usetagicons = 0;
-static Atom wmpidatom;
+static XGlyphInfo iconref;
+static int iconh, icong;
+static XftFont *iconfont;
+static char barfont[128];
+static Fnt *basefont;
+static int gaps, border, bargap, barsize = 100, bartext = 100;
+static const char *spaces[] = { "filled", "gone", "short" };
+static const char *places[] = { "left", "middle", "right", "hidden" };
+static const char *layouticons[] = { "off", "on" };
+static int tagstyle = TagNumbers, tagmark = MarkBlock;
+static const char *tagstyles[] = { "numbers", "icons", "dots", "filled-and-hollow-dots", "stretched-dot", "roman-numerals", "number-and-icon" };
+static const char *tagmarks[] = { "block", "rounded", "outline", "line-under", "line-on-top", "color-only", "arrows" };
+static const char *romans[] = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX" };
+static Atom wmpidatom, motionatom, roundatom, focusatom, alertatom, attentionatom, compositoratom;
 static unsigned int launchid = 1;
 static struct { unsigned int id; int mon; unsigned int tags; time_t time; int used; } launches[32];
 
@@ -396,7 +510,7 @@ applyrules(Client *c)
 				c->mon = m;
 		}
 	}
-	if (usetagicons && !iconskipped(c->name))
+	if ((opentags == OpenAlways || (opentags == OpenWithIcons && usetagicons)) && !iconskipped(c->name))
 		for (i = 0; i < LENGTH(iconrules); i++) {
 			if (!matchname(class, iconrules[i].match) && !matchname(instance, iconrules[i].match))
 				continue;
@@ -525,12 +639,11 @@ attachstack(Client *c)
 void
 buttonpress(XEvent *e)
 {
-	unsigned int i, x, click;
+	unsigned int i, click;
 	Arg arg = {0};
 	Client *c;
 	Monitor *m;
 	XButtonPressedEvent *ev = &e->xbutton;
-	char *text, *s, ch;
 
 	click = ClkRootWin;
 	/* focus monitor if necessary */
@@ -540,40 +653,24 @@ buttonpress(XEvent *e)
 		focus(NULL);
 	}
 	if (ev->window == selmon->barwin) {
-		unsigned int occ = 0;
+		Spots at = barspots(selmon);
 		hidetagpreview(selmon);
-		for (c = selmon->clients; c; c = c->next)
-			occ |= c->tags;
-		i = x = 0;
-		do {
-			if (!tagshown(selmon, occ, i))
-				continue;
-			x += TEXTW(TAGNAME(i));
-		} while (ev->x >= x && ++i < LENGTH(tags));
-		if (i < LENGTH(tags)) {
+		if ((int)(i = tagatx(selmon, ev->x)) >= 0) {
 			click = ClkTagBar;
 			arg.ui = 1 << i;
-		} else if (ev->x < x + ltwidth(selmon))
+		} else if (layouticon && ev->x >= at.lt && ev->x < at.lt + at.ltw)
                         click = ClkLtSymbol;
-                else if (ev->x > selmon->ww - 2 * BARPAD - statusw) {
-                        x = selmon->ww - 2 * BARPAD - statusw;
+                else if (at.titlew && ev->x >= at.title && ev->x < at.title + at.titlew)
+                        click = ClkWinTitle;
+                else if (ev->x >= at.left && ev->x < at.left + sides[PlaceLeft].w) {
                         click = ClkStatusText;
-                        statussig = 0;
-                        for (text = s = stext; *s && x <= ev->x; s++) {
-                                if ((unsigned char)(*s) < ' ') {
-                                        ch = *s;
-                                        *s = '\0';
-                                        x += statustextw(text);
-                                        *s = ch;
-                                        text = s + 1;
-                                        if (x >= ev->x)
-                                                break;
-                                        if (statussig == ch)
-                                                statussig = 0;
-                                        else
-                                                statussig = ch;
-                                }
-                        }
+                        statussig = sidesig(PlaceLeft, ev->x - at.left);
+                } else if (at.midw && ev->x >= at.middle && ev->x < at.middle + at.midw) {
+                        click = ClkStatusText;
+                        statussig = sidesig(PlaceMiddle, ev->x - at.middle);
+                } else if (ev->x > at.right) {
+                        click = ClkStatusText;
+                        statussig = sidesig(PlaceRight, ev->x - at.right);
                 } else
                         click = ClkWinTitle;
 
@@ -594,7 +691,7 @@ void
 centeredmaster(Monitor *m)
 {
 	unsigned int i, n, h, mw, mx, my, oty, ety, tw;
-	int ax = m->wx + gappx, ay = m->wy + gappx, aw = m->ww - gappx, ah = m->wh - gappx;
+	int ax = m->wx + gaps, ay = m->wy + gaps, aw = m->ww - gaps, ah = m->wh - gaps;
 	Client *c;
 
 	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
@@ -615,16 +712,16 @@ centeredmaster(Monitor *m)
 	for (i = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
 		if (i < m->nmaster) {
 			h = (ah - my) / (MIN(n, m->nmaster) - i);
-			resize(c, ax + mx, ay + my, mw - gappx - 2 * c->bw, h - gappx - 2 * c->bw, 0);
-			my += HEIGHT(c) + gappx;
+			resize(c, ax + mx, ay + my, mw - gaps - 2 * c->bw, h - gaps - 2 * c->bw, 0);
+			my += HEIGHT(c) + gaps;
 		} else if ((i - m->nmaster) % 2) {
 			h = (ah - ety) / ((1 + n - i) / 2);
-			resize(c, ax, ay + ety, tw - gappx - 2 * c->bw, h - gappx - 2 * c->bw, 0);
-			ety += HEIGHT(c) + gappx;
+			resize(c, ax, ay + ety, tw - gaps - 2 * c->bw, h - gaps - 2 * c->bw, 0);
+			ety += HEIGHT(c) + gaps;
 		} else {
 			h = (ah - oty) / ((1 + n - i) / 2);
-			resize(c, ax + mx + mw, ay + oty, tw - gappx - 2 * c->bw, h - gappx - 2 * c->bw, 0);
-			oty += HEIGHT(c) + gappx;
+			resize(c, ax + mx + mw, ay + oty, tw - gaps - 2 * c->bw, h - gaps - 2 * c->bw, 0);
+			oty += HEIGHT(c) + gaps;
 		}
 }
 
@@ -702,6 +799,10 @@ clientmessage(XEvent *e)
 		|| cme->data.l[2] == netatom[NetWMFullscreen])
 			setfullscreen(c, (cme->data.l[0] == 1 /* _NET_WM_STATE_ADD    */
 				|| (cme->data.l[0] == 2 /* _NET_WM_STATE_TOGGLE */ && !c->isfullscreen)));
+		if (alerts && c != selmon->sel && ((Atom)cme->data.l[1] == attentionatom || (Atom)cme->data.l[2] == attentionatom)) {
+			seturgent(c, cme->data.l[0] == 1 || (cme->data.l[0] == 2 && !c->isurgent));
+			drawbar(c->mon);
+		}
 	} else if (cme->message_type == netatom[NetActiveWindow]) {
 		if (c != selmon->sel && !c->isurgent)
 			seturgent(c, 1);
@@ -797,7 +898,7 @@ configurerequest(XEvent *e)
 			if ((ev->value_mask & (CWX|CWY)) && !(ev->value_mask & (CWWidth|CWHeight)))
 				configure(c);
 			if (ISVISIBLE(c))
-				XMoveResizeWindow(dpy, c->win, c->x, c->y, c->w, c->h);
+				XMoveResizeWindow(dpy, c->win, c->x + (c->waiting ? 2 * sw : 0), c->y, c->w, c->h);
 		} else
 			configure(c);
 	} else {
@@ -935,10 +1036,27 @@ statuscolor(Clr *dest, const char *s)
         return n;
 }
 
+void
+statustext(int x, int w, int bh, const char *text)
+{
+	int inset = MAX(bh / 7, 2);
+
+	if (barright == RightBoxes && !statusflat && drw->scheme[ColBg].pixel != scheme[SchemeNorm][ColBg].pixel && w > 0) {
+		XSetForeground(dpy, drw->gc, scheme[SchemeNorm][ColBg].pixel);
+		XFillRectangle(dpy, drw->drawable, drw->gc, x, 0, w, bh);
+		XSetForeground(dpy, drw->gc, drw->scheme[ColBg].pixel);
+		XFillRectangle(dpy, drw->drawable, drw->gc, x, inset, w, bh - 2 * inset);
+		drw->overlay = 1;
+	}
+	drw_text(drw, x, 0, w, bh, 0, text, 0);
+	drw->overlay = 0;
+}
+
 int
 statusdrawtext(int x, int bh, char *stext)
 {
         int i, w;
+        Clr *base = statusflat ? statusflat : scheme[SchemeNorm], ignored;
         short isCode = 0;
         char *text, *p;
         int len = strlen(stext) + 1;
@@ -948,8 +1066,8 @@ statusdrawtext(int x, int bh, char *stext)
         p = text;
         memcpy(text, stext, len);
 
-        drw->scheme[ColFg] = scheme[SchemeNorm][ColFg];
-        drw->scheme[ColBg] = scheme[SchemeNorm][ColBg];
+        drw->scheme[ColFg] = base[ColFg];
+        drw->scheme[ColBg] = base[ColBg];
 
         i = -1;
         while (text[++i]) {
@@ -958,7 +1076,7 @@ statusdrawtext(int x, int bh, char *stext)
 
                         text[i] = '\0';
                         w = TEXTW(text) - lrpad;
-                        drw_text(drw, x, 0, w, bh, 0, text, 0);
+                        statustext(x, w, bh, text);
 
                         x += w;
 
@@ -966,12 +1084,12 @@ statusdrawtext(int x, int bh, char *stext)
                                 break;
                         while (text[++i] != '^') {
                                 if (text[i] == 'c') {
-                                        i += statuscolor(&drw->scheme[ColFg], text + i + 1);
+                                        i += statuscolor(statusflat ? &ignored : &drw->scheme[ColFg], text + i + 1);
                                 } else if (text[i] == 'b') {
-                                        i += statuscolor(&drw->scheme[ColBg], text + i + 1);
+                                        i += statuscolor(statusflat ? &ignored : &drw->scheme[ColBg], text + i + 1);
                                 } else if (text[i] == 'd') {
-                                        drw->scheme[ColFg] = scheme[SchemeNorm][ColFg];
-                                        drw->scheme[ColBg] = scheme[SchemeNorm][ColBg];
+                                        drw->scheme[ColFg] = base[ColFg];
+                                        drw->scheme[ColBg] = base[ColBg];
                                 } else if (text[i] == 'r') {
                                         int rx, ry, rw, rh;
 
@@ -991,7 +1109,7 @@ statusdrawtext(int x, int bh, char *stext)
 
         if (!isCode) {
                 w = TEXTW(text) - lrpad;
-                drw_text(drw, x, 0, w, bh, 0, text, 0);
+                statustext(x, w, bh, text);
                 x += w;
         }
 
@@ -1002,78 +1120,203 @@ statusdrawtext(int x, int bh, char *stext)
 void
 drawbar(Monitor *m)
 {
-	int x, w, tw = 0;
-	int boxs = drw->fonts->h / 9;
-	int boxw = drw->fonts->h / 6 + 2;
+	int x, w, tx;
+	int boxs = basefont->h / 9;
+	int boxw = basefont->h / 6 + 2;
 	unsigned int i, occ = 0, urg = 0;
 	Client *c;
+	Spots at;
+	Clr back, last, edge;
+	int part, lastpart = 0, faint, over, right, end, litx = 0, litw = 0;
 
-	if (!m->showbar)
+	if (!m->showbar) {
+		m->lit = m->litstart = 0;
 		return;
+	}
 
-	/* draw status first so it can be overdrawn by tags later */
-	if (m == selmon || 1) { /* status is only drawn on selected monitor */
-                char *text, *s, ch;
-                int segx, sx;
-                drw_setscheme(drw, scheme[LENGTH(colors)]);
-
-                x = 0;
-                for (text = s = stext; *s; s++) {
-                        if ((unsigned char)(*s) < ' ') {
-                                ch = *s;
-                                *s = '\0';
-                                segx = m->ww - 2 * BARPAD - statusw + x;
-                                sx = statusdrawtext(segx, bh, text);
-                                x += sx - segx;
-                                *s = ch;
-                                text = s + 1;
-                        }
-                }
-                segx = m->ww - 2 * BARPAD - statusw + x;
-                statusdrawtext(segx, bh, text);
-                tw = statusw;
-                drw_setscheme(drw, scheme[SchemeNorm]);
-        }
+	updatelight(m);
+	at = barspots(m);
+	if (at.full != m->bw)
+		resizebarwin(m);
+	drw_setscheme(drw, scheme[SchemeNorm]);
+	drw_rect(drw, 0, 0, at.full, bh, 1, 1);
+	drawside(PlaceRight, at.right);
 
 	for (c = m->clients; c; c = c->next) {
 		occ |= c->tags;
 		if (c->isurgent)
 			urg |= c->tags;
 	}
-	x = 0;
-	for (i = 0; i < LENGTH(tags); i++) {
+	for (i = x = 0; i < LENGTH(tags) && at.tagw; i++) {
 		if (!tagshown(m, occ, i))
 			continue;
-		w = TEXTW(TAGNAME(i));
-		drw_setscheme(drw, scheme[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeNorm]);
-		drw_text(drw, x, 0, w, bh, lrpad / 2, TAGNAME(i), urg & 1 << i);
-		if (usetagicons && occ & 1 << i)
+		w = tagwidth(m, i);
+		if (m->tagset[m->seltags] == 1u << i) {
+			litx = x;
+			litw = w + (taglook() == TagStretched ? 2 * tagdot() - stretch(m, i) : 0);
+		}
+		x += w;
+	}
+	if (!litw)
+		m->sliding = 0;
+	if (m->sliding) {
+		x = m->fromx - m->bx - at.tags;
+		right = litx > x;
+		w = MIN(litw, m->fromw);
+		end = x + m->fromw + (litx + litw - x - m->fromw) * (right ? m->lead : m->trail);
+		litx = x + (litx - x) * (right ? m->trail : m->lead);
+		if (end - litx < w && right)
+			litx = end - w;
+		litw = MIN(MAX(end - litx, w), at.tagw);
+		litx = MAX(MIN(litx, at.tagw - litw), 0);
+	}
+	m->litx = m->bx + at.tags + litx;
+	m->litw = litw;
+	x = at.tags;
+	for (i = 0; i < LENGTH(tags) && at.tagw; i++) {
+		if (!tagshown(m, occ, i))
+			continue;
+		w = tagwidth(m, i);
+		part = m->sliding ? 0 : tagpart(m, i);
+		lift = taghop(m, i);
+		drawtag(m, i, x, w, x > at.tags, occ & 1 << i, urg & 1 << i, part, m->sliding ? TagBack : TagBack|TagText);
+		if (!m->sliding && usetagicons && tagmark == MarkBlock && occ & 1 << i)
 			drw_rect(drw, x + boxs, boxs, boxw, boxw,
 				m == selmon && selmon->sel && selmon->sel->tags & 1 << i,
 				urg & 1 << i);
-		x += w;
-	}
-	w = ltwidth(m);
-	drw_setscheme(drw, scheme[SchemeLt]);
-	if (m->lt[m->sellt]->icon) {
-		drw_rect(drw, x, 0, w, bh, 1, 1);
-		drawlticon(m, x + lrpad / 2, m->lt[m->sellt]->icon);
-		x += w;
-	} else
-		x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
-
-	if ((w = m->ww - 2 * BARPAD - tw - x) > bh) {
-		if (m->sel) {
-			drw_setscheme(drw, scheme[SchemeNorm]);
-			drw_text(drw, x, 0, w, bh, lrpad / 2, m->sel->name, 0);
-			if (m->sel->isfloating)
-				drw_rect(drw, x + boxs, boxs, boxw, boxw, m->sel->isfixed, 0);
-		} else {
-			drw_setscheme(drw, scheme[SchemeNorm]);
-			drw_rect(drw, x, 0, w, bh, 1, 1);
+		if (tagmark == MarkArrow) {
+			tagback(m, i, urg & 1 << i, part, &back);
+			faint = MAX(part, lastpart);
+			if (x > at.tags && (back.pixel == last.pixel || (faint > 0 && faint < 100))) {
+				mixcolor(&edge, &back, readable(&back), 40 * (100 - (faint < 100 ? faint : 0)) / 100);
+				drw_arrow(drw, x, 0, bh / 2, bh, 1, &edge);
+				drw_arrow(drw, x - MAX(bh / 16, 1), 0, bh / 2, bh, 1, &last);
+			} else if (x > at.tags)
+				drw_arrow(drw, x, 0, bh / 2, bh, 1, &last);
+			last = back;
+			lastpart = part;
 		}
+		x += w;
 	}
-	drw_map(drw, m->barwin, 0, 0, m->ww - 2 * BARPAD, bh);
+	w = at.ltw;
+	drw_setscheme(drw, scheme[SchemeLt]);
+	if (!layouticon)
+		drw_rect(drw, x, 0, w, bh, 1, 1);
+	else if (m->lt[m->sellt]->icon) {
+		drw_rect(drw, x, 0, w, bh, 1, 1);
+		drawlticon(m, x + lrpad / 2 + ltshift(), m->lt[m->sellt]->icon);
+	} else
+		drw_text(drw, x, 0, w, bh, lrpad / 2 + ltshift(), m->ltsymbol, 0);
+	if (tagmark == MarkArrow && at.tagw)
+		drw_arrow(drw, x, 0, bh / 2, bh, 1, &last);
+	if (m->sliding) {
+		if (tagmark != MarkColor)
+			drawmark(at.tags + litx, litw, 100);
+		if (tagmark == MarkArrow) {
+			mixcolor(&back, &scheme[SchemeNorm][ColBg], &scheme[SchemeSel][ColBg], 30);
+			drw_arrow(drw, at.tags + litx, 0, MIN(litx, bh / 2), bh, 1, &back);
+			drw_arrow(drw, at.tags + litx + litw, 0, bh / 2, bh, 1, &scheme[SchemeSel][ColBg]);
+		}
+		for (i = x = 0; i < LENGTH(tags); i++) {
+			if (!tagshown(m, occ, i))
+				continue;
+			w = tagwidth(m, i);
+			over = MAX(MIN(x + w, litx + litw) - MAX(x, litx), 0);
+			if (tagmark != MarkColor || x + (w - tagdot()) / 2 < litx + lrpad / 2 - 1 || x + (w + tagdot()) / 2 > litx + litw - lrpad / 2 + 1)
+				drawtag(m, i, at.tags + x, w, x > 0, occ & 1 << i, urg & 1 << i, tagmark == MarkColor ? 0 : 100 * over / w, TagText);
+			if (usetagicons && tagmark == MarkBlock && occ & 1 << i)
+				drw_rect(drw, at.tags + x + boxs, boxs, boxw, boxw,
+					m == selmon && selmon->sel && selmon->sel->tags & 1 << i,
+					urg & 1 << i);
+			x += w;
+		}
+		if (tagmark == MarkColor)
+			drw_round(drw, at.tags + litx + lrpad / 2, (bh - tagdot()) / 2, litw - lrpad, tagdot(), 0, &scheme[SchemeLt][ColFg]);
+	}
+
+	drawside(PlaceLeft, at.left);
+	if (at.midw)
+		drawside(PlaceMiddle, at.middle);
+	if (at.titlew) {
+		tx = lrpad / 2;
+		if (placeof(SigTitle) == PlaceRight)
+			tx = MAX(tx, at.titlew - (int)TEXTW(m->sel->name) + lrpad / 2);
+		drw_setscheme(drw, scheme[SchemeNorm]);
+		drw_text(drw, at.title, 0, at.titlew, bh, tx, m->sel->name, 0);
+		if (m->sel->isfloating)
+			drw_rect(drw, at.title + boxs, boxs, boxw, boxw, m->sel->isfixed, 0);
+	}
+	shapebar(m, &at);
+	drw_map(drw, m->barwin, 0, 0, at.full, bh);
+}
+
+void
+drawmark(int x, int w, int part)
+{
+	int line = MAX(basefont->h / 6, 2), gap = MAX(bh / 10, 2);
+	int full = tagmark <= MarkRounded || tagmark == MarkArrow;
+	Clr clr;
+
+	blendcolor(&clr, &scheme[SchemeNorm][ColBg], full ? &scheme[SchemeSel][ColBg] : &scheme[SchemeLt][ColFg], part);
+	if (tagmark == MarkRounded || tagmark == MarkOutline)
+		drw_round(drw, x + gap / 2, gap, w - gap, bh - 2 * gap, tagmark == MarkOutline ? MAX(basefont->h / 8, 1) : 0, &clr);
+	else if (tagmark != MarkColor) {
+		XSetForeground(dpy, drw->gc, clr.pixel);
+		XFillRectangle(dpy, drw->drawable, drw->gc, x, tagmark == MarkUnder ? bh - line : 0, w, full ? bh : line);
+	}
+}
+
+void
+drawtag(Monitor *m, unsigned int i, int x, int w, int after, int occupied, int urgent, int part, int draw)
+{
+	int look = taglook(), sel = m->tagset[m->seltags] & 1 << i, gap = MAX(bh / 10, 2), d, line, wide;
+	int soft = tagmark == MarkRounded || tagmark == MarkOutline;
+	static Clr pair[3];
+	Clr back, text, *lit;
+
+	tagback(m, i, urgent, tagmark == MarkArrow ? part : 0, &back);
+	if (draw & TagBack) {
+		XSetForeground(dpy, drw->gc, urgent && soft ? scheme[SchemeNorm][ColBg].pixel : back.pixel);
+		XFillRectangle(dpy, drw->drawable, drw->gc, x, 0, w, bh);
+		if (urgent && soft)
+			drw_round(drw, x + gap / 2, gap, w - gap, bh - 2 * gap, 0, &back);
+		else if (!urgent && part && tagmark != MarkArrow)
+			drawmark(x, w, part);
+	}
+	if (!(draw & TagText))
+		return;
+
+	tagback(m, i, urgent, 0, &back);
+	if (urgent)
+		text = scheme[sel ? SchemeSel : SchemeNorm][ColBg];
+	else {
+		text = tagmark == MarkArrow ? *readable(&back) : scheme[SchemeNorm][ColFg];
+		if (usetagicons && tagmark != MarkBlock && !occupied)
+			mixcolor(&text, &text, &back, 60);
+		if (tagmark <= MarkRounded || tagmark == MarkArrow)
+			lit = &scheme[SchemeSel][ColFg];
+		else if (tagmark == MarkColor || look == TagHollow || look == TagStretched)
+			lit = &scheme[SchemeLt][ColFg];
+		else
+			lit = &scheme[SchemeNorm][ColFg];
+		blendcolor(&text, &text, lit, part);
+	}
+
+	if (tagmark == MarkArrow)
+		x += after ? bh / 4 : bh / 8;
+	if (look == TagDots || look == TagHollow || look == TagStretched) {
+		d = tagdot();
+		wide = d + (look == TagStretched && !(m->sliding && tagmark == MarkColor) ? stretch(m, i) : 0);
+		line = look == TagHollow && !occupied ? MAX(d / 5, 1) + (d / 2 - MAX(d / 5, 1)) * part / 100 : 0;
+		drw_round(drw, x + (w - wide) / 2, (bh - d) / 2 - lift, wide, d, part == 100 ? 0 : line, &text);
+		return;
+	}
+	pair[ColFg] = text;
+	pair[ColBg] = back;
+	drw_setscheme(drw, pair);
+	drw->overlay = 1;
+	drw_text(drw, x, -lift, w, bh, (w - TEXTW(tagname(i)) + lrpad) / 2, tagname(i), 0);
+	drw->overlay = 0;
 }
 
 void
@@ -1130,6 +1373,7 @@ focus(Client *c)
 		attachstack(c);
 		grabbuttons(c, 1);
 		XSetWindowBorder(dpy, c->win, scheme[SchemeSel][ColBorder].pixel);
+		XChangeProperty(dpy, c->win, focusatom, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&(long){1}, 1);
 		if (c->iconic) {
 			c->iconic = 0;
 			setclientstate(c, NormalState);
@@ -1140,6 +1384,8 @@ focus(Client *c)
 		XDeleteProperty(dpy, root, netatom[NetActiveWindow]);
 	}
 	selmon->sel = c;
+	if (glow && c && selmon->lt[selmon->sellt]->arrange)
+		stacktiled(selmon);
 	drawbars();
 }
 
@@ -1559,7 +1805,7 @@ manage(Window w, XWindowAttributes *wa)
 		c->y = c->mon->wy + c->mon->wh - HEIGHT(c);
 	c->x = MAX(c->x, c->mon->wx);
 	c->y = MAX(c->y, c->mon->wy);
-	c->bw = borderpx;
+	c->bw = border;
 
 	wc.border_width = c->bw;
 	XConfigureWindow(dpy, w, CWBorderWidth, &wc);
@@ -1593,8 +1839,10 @@ manage(Window w, XWindowAttributes *wa)
 	if (c->mon == selmon)
 		unfocus(selmon->sel, 0);
 	c->mon->sel = c;
-	arrange(c->mon);
-	XMapWindow(dpy, c->win);
+	if (game || !hold(c)) {
+		arrange(c->mon);
+		XMapWindow(dpy, c->win);
+	}
 	focus(NULL);
 	if (game && selmon->sel == c)
 		warp(c->x + WIDTH(c) / 2, c->y + HEIGHT(c) / 2);
@@ -1622,9 +1870,6 @@ maprequest(XEvent *e)
 		manage(ev->window, &wa);
 }
 
-static XGlyphInfo iconref;
-static int iconh, icong;
-static XftFont *iconfont;
 static void iconrect(int x, int y, int w, int h);
 
 static void
@@ -1685,10 +1930,10 @@ iconmetrics(void)
 
 	if (iconh)
 		return;
-	XftTextExtentsUtf8(drw->dpy, drw->fonts->xfont, (const FcChar8 *)ref, strlen(ref), &iconref);
+	XftTextExtentsUtf8(drw->dpy, basefont->xfont, (const FcChar8 *)ref, strlen(ref), &iconref);
 	if (!iconref.height) {
-		iconref.height = drw->fonts->h * 3 / 5;
-		iconref.y = drw->fonts->xfont->ascent * 4 / 5;
+		iconref.height = basefont->h * 3 / 5;
+		iconref.y = basefont->xfont->ascent * 4 / 5;
 	}
 	icong = MAX(1, iconref.height / 9);
 	for (d = 0; d < 7 && !best; d++) {
@@ -1713,9 +1958,9 @@ int
 ltwidth(Monitor *m)
 {
 	if (!m->lt[m->sellt]->icon)
-		return TEXTW(m->ltsymbol);
+		return TEXTW(m->ltsymbol) + ltshift();
 	iconmetrics();
-	return iconwidth(m) + lrpad;
+	return iconwidth(m) + lrpad + ltshift();
 }
 
 static void
@@ -1734,7 +1979,7 @@ drawlticon(Monitor *m, int x, int icon)
 	g = icong;
 	H = iconh;
 	W = iconwidth(m);
-	y = (bh - (int)drw->fonts->h) / 2 + drw->fonts->xfont->ascent - iconref.y - (H - (int)iconref.height) / 2;
+	y = (bh - (int)basefont->h) / 2 + basefont->xfont->ascent - iconref.y - (H - (int)iconref.height) / 2;
 	mw = W * 9 / 20;
 	if ((W - mw - 2 * g) % 2)
 		mw++;
@@ -1799,7 +2044,7 @@ void
 dwindle(Monitor *m)
 {
 	unsigned int n, i;
-	int x = m->wx + gappx, y = m->wy + gappx, w = m->ww - 2 * gappx, h = m->wh - 2 * gappx, part;
+	int x = m->wx + gaps, y = m->wy + gaps, w = m->ww - 2 * gaps, h = m->wh - 2 * gaps, part;
 	Client *c;
 
 	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
@@ -1808,12 +2053,12 @@ dwindle(Monitor *m)
 			resize(c, x, y, w - 2 * c->bw, h - 2 * c->bw, 0);
 		} else if (w >= h) {
 			part = i ? w / 2 : w * m->mfact;
-			resize(c, x, y, part - gappx - 2 * c->bw, h - 2 * c->bw, 0);
+			resize(c, x, y, part - gaps - 2 * c->bw, h - 2 * c->bw, 0);
 			x += part;
 			w -= part;
 		} else {
 			part = h / 2;
-			resize(c, x, y, w - 2 * c->bw, part - gappx - 2 * c->bw, 0);
+			resize(c, x, y, w - 2 * c->bw, part - gaps - 2 * c->bw, 0);
 			y += part;
 			h -= part;
 		}
@@ -1824,7 +2069,7 @@ void
 spiral(Monitor *m)
 {
 	unsigned int n, i;
-	int x = m->wx + gappx, y = m->wy + gappx, w = m->ww - 2 * gappx, h = m->wh - 2 * gappx, part;
+	int x = m->wx + gaps, y = m->wy + gaps, w = m->ww - 2 * gaps, h = m->wh - 2 * gaps, part;
 	Client *c;
 
 	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
@@ -1836,24 +2081,24 @@ spiral(Monitor *m)
 		switch (i % 4) {
 		case 0:
 			part = i ? w / 2 : w * m->mfact;
-			resize(c, x, y, part - gappx - 2 * c->bw, h - 2 * c->bw, 0);
+			resize(c, x, y, part - gaps - 2 * c->bw, h - 2 * c->bw, 0);
 			x += part;
 			w -= part;
 			break;
 		case 1:
 			part = h / 2;
-			resize(c, x, y, w - 2 * c->bw, part - gappx - 2 * c->bw, 0);
+			resize(c, x, y, w - 2 * c->bw, part - gaps - 2 * c->bw, 0);
 			y += part;
 			h -= part;
 			break;
 		case 2:
 			part = w / 2;
-			resize(c, x + w - part + gappx, y, part - gappx - 2 * c->bw, h - 2 * c->bw, 0);
+			resize(c, x + w - part + gaps, y, part - gaps - 2 * c->bw, h - 2 * c->bw, 0);
 			w -= part;
 			break;
 		case 3:
 			part = h / 2;
-			resize(c, x, y + h - part + gappx, w - 2 * c->bw, part - gappx - 2 * c->bw, 0);
+			resize(c, x, y + h - part + gaps, w - 2 * c->bw, part - gaps - 2 * c->bw, 0);
 			h -= part;
 			break;
 		}
@@ -1874,7 +2119,7 @@ monocle(Monitor *m)
 	else if (n > 0)
 		snprintf(m->ltsymbol, sizeof m->ltsymbol, "%u", n);
 	for (c = nexttiled(m->clients); c; c = nexttiled(c->next))
-		resize(c, m->wx + gappx, m->wy + gappx, m->ww - 2 * gappx - 2 * c->bw, m->wh - 2 * gappx - 2 * c->bw, 0);
+		resize(c, m->wx + gaps, m->wy + gaps, m->ww - 2 * gaps - 2 * c->bw, m->wh - 2 * gaps - 2 * c->bw, 0);
 }
 
 void
@@ -1976,6 +2221,8 @@ movemouse(const Arg *arg)
 		return;
 	if (!getrootptr(&x, &y))
 		return;
+	dragged = c;
+	setmotion(c, MotionNone);
 	do {
 		XMaskEvent(dpy, MOUSEMASK|ExposureMask|SubstructureRedirectMask, &ev);
 		switch(ev.type) {
@@ -2007,6 +2254,7 @@ movemouse(const Arg *arg)
 			break;
 		}
 	} while (ev.type != ButtonRelease);
+	dragged = NULL;
 	XUngrabPointer(dpy, CurrentTime);
 	if ((m = recttomon(c->x, c->y, c->w, c->h)) != selmon) {
 		sendmon(c, m);
@@ -2015,10 +2263,215 @@ movemouse(const Arg *arg)
 	}
 }
 
+int
+placeof(int sig)
+{
+	unsigned int bit = 1u << sig;
+
+	return hiddensigs & bit ? PlaceOff : leftsigs & bit ? PlaceLeft : middlesigs & bit ? PlaceMiddle : PlaceRight;
+}
+
+int
+sidesig(int place, int x)
+{
+	Side *side = &sides[place];
+	Segment *g;
+	int i, gap;
+
+	for (i = 0; i < side->n; i++) {
+		g = &side->seg[i];
+		gap = side->style == RightDefault || i + 1 == side->n ? 0 : (g[1].x - g->x - g->w) / 2;
+		if (x >= g->x - gap && x < g->x + g->w + gap && g->sig != SigDivider)
+			return g->sig;
+	}
+	return 0;
+}
+
+Spots
+barspots(Monitor *m)
+{
+	unsigned int i, occ = 0;
+	int lo, hi, mid, w, pad, core, block, place = m->sel ? placeof(SigTitle) : PlaceOff;
+	int group = tagplace == PlaceOff ? PlaceLeft : tagplace;
+	int full = m->ww - 2 * BARPAD, mw = sides[PlaceMiddle].w, tw = 0;
+	Spots at = { 0 };
+	Client *c;
+
+	for (c = m->clients; c; c = c->next)
+		occ |= c->tags;
+	for (i = 0; i < LENGTH(tags) && tagplace != PlaceOff; i++)
+		if (tagshown(m, occ, i))
+			at.tagw += tagwidth(m, i);
+	at.ltw = layouticon ? ltwidth(m) : tagmark == MarkArrow && at.tagw ? bh / 2 : 0;
+	block = at.tagw + at.ltw;
+	at.full = full;
+	if (place != PlaceOff)
+		tw = TEXTW(m->sel->name);
+	pad = sides[PlaceRight].w && barright != RightArrows ? lrpad / 2 : 0;
+	w = block + sides[PlaceLeft].w + mw + sides[PlaceRight].w + pad;
+	if (barspace == SpaceShort && w <= full) {
+		tw = MIN(tw, full - w);
+		at.titlew = tw > bh ? tw : 0;
+		at.midw = mw;
+		at.left = group == PlaceLeft ? block : 0;
+		at.title = at.left + sides[PlaceLeft].w;
+		at.middle = at.title + (group == PlaceMiddle ? block : 0) + (place != PlaceRight ? at.titlew : 0);
+		if (group == PlaceMiddle)
+			at.tags = at.title + (place == PlaceLeft ? at.titlew : 0);
+		if (place == PlaceMiddle)
+			at.title = at.middle - at.titlew;
+		else if (place == PlaceRight)
+			at.title = at.middle + mw;
+		at.right = at.middle + mw + (place == PlaceRight ? at.titlew : 0);
+		if (group == PlaceRight) {
+			at.tags = at.right;
+			at.right += block;
+		}
+		at.right += pad;
+		at.lt = at.tags + at.tagw;
+		at.full = at.right + sides[PlaceRight].w;
+		return at;
+	}
+	lo = group == PlaceLeft ? block : 0;
+	at.left = lo;
+	lo += sides[PlaceLeft].w;
+	at.right = hi = full - sides[PlaceRight].w;
+	if (group == PlaceRight)
+		at.tags = hi = MAX(hi - block, lo);
+	core = mw + (group == PlaceMiddle ? block : 0);
+	if (place == PlaceMiddle && hi - lo - core > bh)
+		at.titlew = MIN(tw, hi - lo - core);
+	if (hi - lo >= core)
+		at.midw = mw;
+	else
+		core -= mw;
+	w = MAX(MIN(MAX((full - core - at.titlew) / 2, lo), hi - core - at.titlew), 0);
+	if (group == PlaceMiddle) {
+		at.tags = w;
+		w += block;
+	}
+	at.title = w;
+	at.middle = w + at.titlew;
+	at.lt = at.tags + at.tagw;
+	mid = group == PlaceMiddle ? at.tags : at.midw ? at.middle : hi;
+	if (place == PlaceLeft) {
+		w = mid - lo;
+		if (w > bh) {
+			at.title = lo;
+			at.titlew = barspace == SpaceGone ? MIN(w, tw) : w;
+		}
+	} else if (place == PlaceRight) {
+		w = hi - (at.midw ? at.middle + mw : group == PlaceMiddle ? at.lt + at.ltw : lo);
+		if (w > bh) {
+			at.titlew = MIN(w, tw);
+			at.title = hi - at.titlew;
+		}
+	}
+	return at;
+}
+
+long long
+msec(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+int
+hold(Client *c)
+{
+	Client *t;
+	XEvent ev;
+
+	if (!damagebase || c->isfullscreen || !ISVISIBLE(c) || XGetSelectionOwner(dpy, compositoratom) == None)
+		return 0;
+	for (t = nexttiled(c->mon->clients); t == c; t = nexttiled(t->next));
+	if (!animated && (!t || c->isfloating || !c->mon->lt[c->mon->sellt]->arrange))
+		return 0;
+	if (!c->isfloating) {
+		measured = c;
+		arrangemon(c->mon);
+		measured = NULL;
+	}
+	setmotion(c, MotionWait);
+	XMapWindow(dpy, c->win);
+	XSetErrorHandler(xerrordummy);
+	c->damage = XDamageCreate(dpy, c->win, XDamageReportRawRectangles);
+	XSync(dpy, False);
+	XSetErrorHandler(xerror);
+	while (XCheckTypedWindowEvent(dpy, c->win, damagebase + XDamageNotify, &ev));
+	c->waiting = 1;
+	c->due = msec() + 1000;
+	return 1;
+}
+
+void
+damagenotify(XEvent *e)
+{
+	XDamageNotifyEvent *ev = (XDamageNotifyEvent *)e;
+	XRectangle *r = &ev->area;
+	Client *c = wintoclient(ev->drawable);
+
+	if (!c || !c->damage)
+		return;
+	if (r->x < 0 || r->y < 0 || r->x >= ev->geometry.width || r->y >= ev->geometry.height)
+		return; /* only the border */
+	dropdamage(c);
+	c->due = msec() + 50;
+}
+
+void
+dropdamage(Client *c)
+{
+	if (!c->damage)
+		return;
+	XSetErrorHandler(xerrordummy);
+	XDamageDestroy(dpy, c->damage);
+	XSync(dpy, False);
+	XSetErrorHandler(xerror);
+	c->damage = None;
+}
+
+void
+release(Client *c)
+{
+	dropdamage(c);
+	c->waiting = 0;
+	viewmotion = MotionOpen;
+	arriving = c;
+	arrange(c->mon);
+	arriving = NULL;
+	viewmotion = MotionShow;
+	if (ISVISIBLE(c))
+		XMoveWindow(dpy, c->win, c->x, c->y);
+	XSync(dpy, False);
+}
+
+int
+releasedue(void)
+{
+	Monitor *m;
+	Client *c, *next = NULL;
+
+	for (m = mons; m; m = m->next)
+		for (c = m->clients; c; c = c->next)
+			if (c->waiting && (!next || c->due < next->due))
+				next = c;
+	if (!next)
+		return -1;
+	if (next->due > msec())
+		return next->due - msec();
+	release(next);
+	return 0;
+}
+
+
 Client *
 nexttiled(Client *c)
 {
-	for (; c && (c->isfloating || !ISVISIBLE(c)); c = c->next);
+	for (; c && (c->isfloating || !ISVISIBLE(c) || (c->waiting && c != measured)); c = c->next);
 	return c;
 }
 
@@ -2097,14 +2550,19 @@ resizeclient(Client *c, int x, int y, int w, int h)
 {
 	XWindowChanges wc;
 
+	if (measured && c != measured)
+		return;
 	c->oldx = c->x; c->x = wc.x = x;
 	c->oldy = c->y; c->y = wc.y = y;
 	c->oldw = c->w; c->w = wc.width = w;
 	c->oldh = c->h; c->h = wc.height = h;
 	wc.border_width = c->bw;
+	if (c->waiting || c == measured)
+		wc.x += 2 * sw;
 	XConfigureWindow(dpy, c->win, CWX|CWY|CWWidth|CWHeight|CWBorderWidth, &wc);
 	configure(c);
-	XSync(dpy, False);
+	if (!arriving)
+		XSync(dpy, False);
 }
 
 void
@@ -2142,6 +2600,8 @@ resizemouse(const Arg *arg)
 	XWarpPointer(dpy, None, c->win, 0, 0, 0, 0,
 		horizcorner ? -c->bw : c->w + c->bw - 1,
 		vertcorner ? -c->bw : c->h + c->bw - 1);
+	dragged = c;
+	setmotion(c, MotionNone);
 	do {
 		XMaskEvent(dpy, MOUSEMASK|ExposureMask|SubstructureRedirectMask, &ev);
 		switch(ev.type) {
@@ -2178,6 +2638,7 @@ resizemouse(const Arg *arg)
 	XWarpPointer(dpy, None, c->win, 0, 0, 0, 0,
 		horizcorner ? -c->bw : c->w + c->bw - 1,
 		vertcorner ? -c->bw : c->h + c->bw - 1);
+	dragged = NULL;
 	XUngrabPointer(dpy, CurrentTime);
 	while (XCheckMaskEvent(dpy, EnterWindowMask, &ev));
 	if ((m = recttomon(c->x, c->y, c->w, c->h)) != selmon) {
@@ -2188,26 +2649,37 @@ resizemouse(const Arg *arg)
 }
 
 void
+stacktiled(Monitor *m)
+{
+	Client *c, *sel = glow && m->sel && !m->sel->isfloating ? m->sel : NULL;
+	XWindowChanges wc = { .sibling = m->barwin, .stack_mode = Below };
+
+	for (c = m->stack; c && sel; c = c->snext)
+		if (c != sel && !c->isfloating && ISVISIBLE(c)
+		&& c->x < sel->x + WIDTH(sel) && sel->x < c->x + WIDTH(c)
+		&& c->y < sel->y + HEIGHT(sel) && sel->y < c->y + HEIGHT(c))
+			sel = NULL;
+	for (c = m->stack; c; c = c->snext)
+		if (c != sel && !c->isfloating && ISVISIBLE(c)) {
+			XConfigureWindow(dpy, c->win, CWSibling|CWStackMode, &wc);
+			wc.sibling = c->win;
+		}
+	if (sel && ISVISIBLE(sel))
+		XConfigureWindow(dpy, sel->win, CWSibling|CWStackMode, &wc);
+}
+
+void
 restack(Monitor *m)
 {
-	Client *c;
 	XEvent ev;
-	XWindowChanges wc;
 
 	drawbar(m);
 	if (!m->sel)
 		return;
 	if (m->sel->isfloating || !m->lt[m->sellt]->arrange)
 		XRaiseWindow(dpy, m->sel->win);
-	if (m->lt[m->sellt]->arrange) {
-		wc.stack_mode = Below;
-		wc.sibling = m->barwin;
-		for (c = m->stack; c; c = c->snext)
-			if (!c->isfloating && ISVISIBLE(c)) {
-				XConfigureWindow(dpy, c->win, CWSibling|CWStackMode, &wc);
-				wc.sibling = c->win;
-			}
-	}
+	if (m->lt[m->sellt]->arrange)
+		stacktiled(m);
 	XSync(dpy, False);
 	while (XCheckMaskEvent(dpy, EnterWindowMask, &ev));
 }
@@ -2216,11 +2688,25 @@ void
 run(void)
 {
 	XEvent ev;
+	struct pollfd pfd = { ConnectionNumber(dpy), POLLIN, 0 };
+	int left;
+
 	/* main event loop */
 	XSync(dpy, False);
-	while (running && !XNextEvent(dpy, &ev))
-		if (handler[ev.type])
-			handler[ev.type](&ev); /* call handler */
+	while (running) {
+		while (running && XPending(dpy)) {
+			XNextEvent(dpy, &ev);
+			if (damagebase && ev.type == damagebase + XDamageNotify)
+				damagenotify(&ev);
+			else if (ev.type < LASTEvent && handler[ev.type])
+				handler[ev.type](&ev); /* call handler */
+		}
+		if (!running || !(left = releasedue()))
+			continue;
+		left = nextframe(left);
+		if (!XPending(dpy) && poll(&pfd, 1, left) > 0 && pfd.revents & (POLLERR|POLLHUP))
+			break;
+	}
 }
 
 void
@@ -2320,6 +2806,8 @@ setfocus(Client *c)
 void
 setfullscreen(Client *c, int fullscreen)
 {
+	if (c->waiting)
+		release(c);
 	if (fullscreen && !c->isfullscreen) {
 		XChangeProperty(dpy, c->win, netatom[NetWMState], XA_ATOM, 32,
 			PropModeReplace, (unsigned char*)&netatom[NetWMFullscreen], 1);
@@ -2397,9 +2885,23 @@ setmfact(const Arg *arg)
 }
 
 void
+setmotion(Client *c, int motion)
+{
+	long v;
+
+	if (c == dragged)
+		motion = MotionNone;
+	if (c->motion == motion)
+		return;
+	v = c->motion = motion;
+	XChangeProperty(dpy, c->win, motionatom, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&v, 1);
+}
+
+void
 setup(void)
 {
 	int i;
+	char compositor[32];
 	XSetWindowAttributes wa;
 	Atom utf8string;
 	struct sigaction sa;
@@ -2420,10 +2922,11 @@ setup(void)
 	root = RootWindow(dpy, screen);
 	xinitvisual();
 	drw = drw_create(dpy, screen, root, sw, sh, visual, depth, cmap);
-	if (!drw_fontset_create(drw, fonts, LENGTH(fonts)))
-		die("no fonts could be loaded.");
-	lrpad = drw->fonts->h;
-	bh = drw->fonts->h * barheight;
+	XrmInitialize();
+	gaps = bargap = gappx;
+	border = borderpx;
+	loadxrdb();
+	loadfonts();
 	updategeom();
 	/* init atoms */
 	utf8string = XInternAtom(dpy, "UTF8_STRING", False);
@@ -2433,6 +2936,15 @@ setup(void)
 	wmatom[WMTakeFocus] = XInternAtom(dpy, "WM_TAKE_FOCUS", False);
 	wmatom[WMChangeState] = XInternAtom(dpy, "WM_CHANGE_STATE", False);
 	netatom[NetActiveWindow] = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
+	snprintf(compositor, sizeof compositor, "_NET_WM_CM_S%d", screen);
+	compositoratom = XInternAtom(dpy, compositor, False);
+	if (!XDamageQueryExtension(dpy, &damagebase, &i))
+		damagebase = 0;
+	motionatom = XInternAtom(dpy, "_NAVI_MOTION", False);
+	roundatom = XInternAtom(dpy, "_NAVI_ROUND", False);
+	focusatom = XInternAtom(dpy, "_NAVI_FOCUS", False);
+	alertatom = XInternAtom(dpy, "_NAVI_ALERT", False);
+	attentionatom = XInternAtom(dpy, "_NET_WM_STATE_DEMANDS_ATTENTION", False);
 	wmpidatom = XInternAtom(dpy, "_NET_WM_PID", False);
 	netatom[NetSupported] = XInternAtom(dpy, "_NET_SUPPORTED", False);
 	netatom[NetWMName] = XInternAtom(dpy, "_NET_WM_NAME", False);
@@ -2447,8 +2959,6 @@ setup(void)
 	cursor[CurResize] = drw_cur_create(drw, XC_sizing);
 	cursor[CurMove] = drw_cur_create(drw, XC_fleur);
 	/* init appearance */
-	XrmInitialize();
-	loadxrdb();
         scheme = ecalloc(LENGTH(colors) + 1, sizeof(Clr *));
         scheme[LENGTH(colors)] = drw_scm_create(drw, (const char **)colors[0], alphas[0], 3);
 	for (i = 0; i < LENGTH(colors); i++)
@@ -2494,11 +3004,26 @@ setup(void)
 }
 
 void
+setalert(Client *c, int urg)
+{
+	if (urg && !c->isurgent && alerts) {
+		if (alerts != AlertWindow)
+			c->alerted = msec();
+		if (alerts != AlertTag)
+			XChangeProperty(dpy, c->win, alertatom, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&(long){1}, 1);
+	} else if (!urg && c->isurgent) {
+		c->alerted = 0;
+		XDeleteProperty(dpy, c->win, alertatom);
+	}
+	c->isurgent = urg;
+}
+
+void
 seturgent(Client *c, int urg)
 {
 	XWMHints *wmh;
 
-	c->isurgent = urg;
+	setalert(c, urg);
 	if (!(wmh = XGetWMHints(dpy, c->win)))
 		return;
 	wmh->flags = urg ? (wmh->flags | XUrgencyHint) : (wmh->flags & ~XUrgencyHint);
@@ -2511,15 +3036,24 @@ showhide(Client *c)
 {
 	if (!c)
 		return;
+	if (c->waiting) {
+		showhide(c->snext);
+		return;
+	}
 	if (ISVISIBLE(c)) {
 		/* show clients top down */
-		XMoveWindow(dpy, c->win, c->x, c->y);
+		setmotion(c, c->shown ? MotionNormal : viewmotion);
+		c->shown = 1;
+		if (c != arriving)
+			XMoveWindow(dpy, c->win, c->x, c->y);
 		if ((!c->mon->lt[c->mon->sellt]->arrange || c->isfloating) && !c->isfullscreen)
 			resize(c, c->x, c->y, c->w, c->h, 0);
 		showhide(c->snext);
 	} else {
 		/* hide clients bottom up */
 		showhide(c->snext);
+		setmotion(c, c->shown ? viewmotion + MotionHide - MotionShow : MotionNone);
+		c->shown = 0;
 		XMoveWindow(dpy, c->win, WIDTH(c) * -2, c->y);
 	}
 }
@@ -2616,7 +3150,7 @@ void
 tile(Monitor *m)
 {
 	unsigned int i, n, h, mw, my, ty;
-	int ax = m->wx + gappx, ay = m->wy + gappx, aw = m->ww - gappx, ah = m->wh - gappx;
+	int ax = m->wx + gaps, ay = m->wy + gaps, aw = m->ww - gaps, ah = m->wh - gaps;
 	Client *c;
 
 	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
@@ -2630,14 +3164,14 @@ tile(Monitor *m)
 	for (i = my = ty = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
 		if (i < m->nmaster) {
 			h = (ah - my) / (MIN(n, m->nmaster) - i);
-			resize(c, ax, ay + my, mw - gappx - 2 * c->bw, h - gappx - 2 * c->bw, 0);
-			if (my + HEIGHT(c) + gappx < ah)
-				my += HEIGHT(c) + gappx;
+			resize(c, ax, ay + my, mw - gaps - 2 * c->bw, h - gaps - 2 * c->bw, 0);
+			if (my + HEIGHT(c) + gaps < ah)
+				my += HEIGHT(c) + gaps;
 		} else {
 			h = (ah - ty) / (n - i);
-			resize(c, ax + mw, ay + ty, aw - mw - gappx - 2 * c->bw, h - gappx - 2 * c->bw, 0);
-			if (ty + HEIGHT(c) + gappx < ah)
-				ty += HEIGHT(c) + gappx;
+			resize(c, ax + mw, ay + ty, aw - mw - gaps - 2 * c->bw, h - gaps - 2 * c->bw, 0);
+			if (ty + HEIGHT(c) + gaps < ah)
+				ty += HEIGHT(c) + gaps;
 		}
 }
 
@@ -2699,6 +3233,7 @@ unfocus(Client *c, int setfocus)
 		return;
 	grabbuttons(c, 0);
 	XSetWindowBorder(dpy, c->win, scheme[SchemeNorm][ColBorder].pixel);
+	XDeleteProperty(dpy, c->win, focusatom);
 	if (setfocus) {
 		XSetInputFocus(dpy, root, RevertToPointerRoot, CurrentTime);
 		XDeleteProperty(dpy, root, netatom[NetActiveWindow]);
@@ -2711,6 +3246,7 @@ unmanage(Client *c, int destroyed)
 	Monitor *m = c->mon;
 	XWindowChanges wc;
 
+	dropdamage(c);
 	detach(c);
 	detachstack(c);
 	if (!destroyed) {
@@ -2771,10 +3307,12 @@ updatebars(void)
 		XDefineCursor(dpy, m->barwin, cursor[CurNormal]->cursor);
 		XMapRaised(dpy, m->barwin);
 		XSetClassHint(dpy, m->barwin, &ch);
+		setround(m->barwin, floatbar);
 		m->tagwin = XCreateWindow(dpy, root, m->wx, m->by + bh, 1, 1, 0, DefaultDepth(dpy, screen),
 				CopyFromParent, DefaultVisual(dpy, screen),
 				CWOverrideRedirect|CWBackPixel|CWEventMask, &pa);
 		XSetClassHint(dpy, m->tagwin, &ch);
+		setround(m->tagwin, 1);
 	}
 }
 
@@ -3010,10 +3548,203 @@ toggletagicons(const Arg *arg)
 	}
 }
 
+void
+tagback(Monitor *m, unsigned int i, int urgent, int part, Clr *back)
+{
+	if (urgent) {
+		*back = scheme[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeNorm][ColFg];
+		return;
+	}
+	if (tagmark == MarkArrow)
+		mixcolor(back, &scheme[SchemeNorm][ColBg], &scheme[SchemeSel][ColBg], 30);
+	else
+		*back = scheme[SchemeNorm][ColBg];
+	blendcolor(back, back, &scheme[SchemeSel][ColBg], part);
+}
+
+int
+tagpart(Monitor *m, unsigned int i)
+{
+	int goal = m->tagset[m->seltags] & 1 << i ? 100 : 0;
+	double done = MIN(MAX(m->progress, 0), 1);
+
+	if (!m->litstart || m->lit != m->tagset[m->seltags])
+		return goal;
+	return m->from[i] + (int)((goal - m->from[i]) * done);
+}
+
+int
+stretch(Monitor *m, unsigned int i)
+{
+	int part = tagpart(m, i), d = 2 * tagdot();
+
+	return m->tagset[m->seltags] & 1 << i ? d * part / 100 : d - d * (100 - part) / 100;
+}
+
+double
+ease(double t)
+{
+	double lo = 0, hi = 1, u = t, x;
+	int i;
+
+	if (t <= 0 || t >= 1)
+		return t > 0;
+	for (i = 0; i < 20; i++) {
+		x = 3 * u * (1 - u) * (1 - u) * easing[0] + 3 * u * u * (1 - u) * easing[2] + u * u * u;
+		if (x < t)
+			lo = u;
+		else
+			hi = u;
+		u = (lo + hi) / 2;
+	}
+	return 3 * u * (1 - u) * (1 - u) * easing[1] + 3 * u * u * (1 - u) * easing[3] + u * u * u;
+}
+
+void
+updatelight(Monitor *m)
+{
+	unsigned int i, now = m->tagset[m->seltags], was = m->lit;
+	double t;
+
+	m->litframe = msec();
+	if (now != was) {
+		for (i = 0; i < LENGTH(tags); i++)
+			m->from[i] = m->parts[i];
+		m->lit = now;
+		m->litstart = was && light != LightInstant ? m->litframe : 0;
+		m->fromx = m->litx;
+		m->fromw = m->litw;
+		m->sliding = m->litstart && light != LightFade && m->litw && (tagmark != MarkColor || taglook() == TagDots || taglook() == TagHollow || taglook() == TagStretched);
+	}
+	if (m->litstart) {
+		t = (double)(m->litframe - m->litstart) / lighttime;
+		m->progress = m->lead = m->trail = ease(MIN(t, 1));
+		if (light == LightStretch) {
+			m->lead = ease(MIN(t / 0.6, 1));
+			m->trail = ease(MIN(MAX(t - 0.4, 0) / 0.6, 1));
+		}
+		if (t >= 1 || light == LightInstant)
+			m->litstart = 0;
+	}
+	if (!m->litstart)
+		m->sliding = 0;
+	for (i = 0; i < LENGTH(tags); i++)
+		m->parts[i] = tagpart(m, i);
+}
+
+int
+taghop(Monitor *m, unsigned int i)
+{
+	Client *c;
+	double t, top = 0, high = (bh - (int)basefont->h) / 2 + basefont->h / 6;
+
+	for (c = m->clients; c; c = c->next) {
+		if (!c->alerted || !(c->tags & 1 << i))
+			continue;
+		t = (double)(msec() - c->alerted) / (3 * lighttime);
+		if (t < 0.42)
+			t = t / 0.42 * (1 - t / 0.42);
+		else if (t < 0.75)
+			t = 0.4 * (t - 0.42) / 0.33 * (1 - (t - 0.42) / 0.33);
+		else
+			t = 0.12 * (MIN(t, 1) - 0.75) / 0.25 * (1 - (MIN(t, 1) - 0.75) / 0.25);
+		top = MAX(top, 4 * t);
+	}
+	if (tagmark == MarkRounded || tagmark == MarkOutline)
+		high -= MAX(bh / 10, 2);
+	return top * MAX(high, 2) + 0.5;
+}
+
+int
+nextframe(int left)
+{
+	Monitor *m;
+	Client *c;
+	int wait, hops;
+
+	for (m = mons; m; m = m->next) {
+		for (c = m->clients, hops = 0; c; c = c->next)
+			if (c->alerted) {
+				hops = 1;
+				if (!m->showbar || msec() - c->alerted > 3 * lighttime)
+					c->alerted = 0;
+			}
+		if (!m->litstart && !hops)
+			continue;
+		wait = m->litframe + 16 - msec();
+		if (wait <= 0) {
+			drawbar(m);
+			wait = 16;
+		}
+		if (m->litstart || hops)
+			left = left < 0 ? wait : MIN(left, wait);
+	}
+	return left;
+}
+
+int
+tagtip(void)
+{
+	return tagmark == MarkArrow ? bh / 4 : 0;
+}
+
+int
+ltshift(void)
+{
+	return tagmark == MarkArrow ? bh / 2 - lrpad / 4 : 0;
+}
+
+int
+tagdot(void)
+{
+	int d = basefont->h / 2;
+
+	return d + (bh - d) % 2;
+}
+
+int
+taglook(void)
+{
+	if (usetagicons)
+		return tagstyle == TagNumberIcon ? TagNumberIcon : TagIcons;
+	return tagstyle == TagIcons || tagstyle == TagNumberIcon ? TagNumbers : tagstyle;
+}
+
+const char *
+tagname(unsigned int i)
+{
+	static char both[32];
+
+	switch (taglook()) {
+	case TagIcons:
+		return tagicons[i];
+	case TagRoman:
+		return (LENGTH(tags) <= LENGTH(romans) ? romans : tags)[i];
+	case TagNumberIcon:
+		snprintf(both, sizeof both, "%s %s", tags[i], tagicons[i]);
+		return both;
+	}
+	return tags[i];
+}
+
+int
+tagwidth(Monitor *m, unsigned int i)
+{
+	int look = taglook(), w;
+
+	if (look == TagDots || look == TagHollow || look == TagStretched)
+		w = tagdot() + (look == TagStretched ? stretch(m, i) : 0) + lrpad;
+	else
+		w = TEXTW(tagname(i));
+	if (tagmark == MarkArrow)
+		return w + tagtip();
+	return w + (tagmark == MarkRounded || tagmark == MarkOutline ? MAX(bh / 10, 2) : 0);
+}
+
 int
 tagshown(Monitor *m, unsigned int occ, unsigned int i)
 {
-	return usetagicons || occ & 1 << i || m->tagset[m->seltags] & 1 << i;
+	return usetagicons || taglook() == TagHollow || occ & 1 << i || m->tagset[m->seltags] & 1 << i;
 }
 
 int
@@ -3098,7 +3829,16 @@ xinitvisual(void)
 void
 resizebarwin(Monitor *m)
 {
-	XMoveResizeWindow(dpy, m->barwin, m->wx + BARPAD, m->by, m->ww - 2 * BARPAD, bh);
+	m->bw = barspots(m).full;
+	m->bx = m->wx + (m->ww - m->bw) / 2;
+	XMoveResizeWindow(dpy, m->barwin, m->bx, m->bw ? m->by : -bh, MAX(m->bw, 1), bh);
+	setround(m->barwin, floatbar);
+}
+
+void
+setround(Window w, long round)
+{
+	XChangeProperty(dpy, w, roundatom, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&round, 1);
 }
 
 
@@ -3255,6 +3995,103 @@ updatesizehints(Client *c)
 }
 
 void
+loadfonts(void)
+{
+	static int size = 0;
+	static char family[sizeof barfont];
+	char sized[LENGTH(fonts) + 1][256];
+	const char *names[LENGTH(fonts) + 1], *rest, *num;
+	unsigned int i, own = *barfont != '\0';
+
+	if (bartext != size || strcmp(family, barfont)) {
+		for (i = 0; i < LENGTH(fonts) + own; i++) {
+			names[i] = sized[i];
+			rest = fonts[i < own ? 0 : i - own];
+			if (i < own)
+				rest += strcspn(rest, ":");
+			if (!(num = strstr(rest, "size="))) {
+				snprintf(sized[i], sizeof sized[i], "%s%s", i < own ? barfont : "", rest);
+				continue;
+			}
+			num += strlen("size=");
+			snprintf(sized[i], sizeof sized[i], "%s%.*s%.2f%s", i < own ? barfont : "", (int)(num - rest), rest,
+				atof(num) * bartext / 100, num + strspn(num, "0123456789."));
+		}
+		drw_fontset_free(drw->fonts);
+		if (!drw_fontset_create(drw, names, LENGTH(fonts) + own))
+			die("no fonts could be loaded.");
+		basefont = own && drw->fonts->next ? drw->fonts->next : drw->fonts;
+		if (iconfont)
+			XftFontClose(dpy, iconfont);
+		iconfont = NULL;
+		iconh = 0;
+		size = bartext;
+		strcpy(family, barfont);
+	}
+	lrpad = basefont->h;
+	bh = MAX((int)(basefont->h * barheight * barsize / 100), (int)MAX(basefont->h, drw->fonts->h) + 2);
+}
+
+void
+resizeborders(void)
+{
+	Monitor *m;
+	Client *c;
+
+	for (m = mons; m; m = m->next)
+		for (c = m->clients; c; c = c->next) {
+			if (c->isfullscreen) {
+				c->oldbw = border;
+				continue;
+			}
+			c->bw = border;
+			XSetWindowBorderWidth(dpy, c->win, c->bw);
+			configure(c);
+		}
+	arrange(NULL);
+}
+
+void
+resizebars(void)
+{
+	Monitor *m;
+
+	loadfonts();
+	drw_resize(drw, sw, bh);
+	for (m = mons; m; m = m->next) {
+		updatebarpos(m);
+		resizebarwin(m);
+	}
+	arrange(NULL);
+	updatestatus();
+}
+
+int
+resourcenumber(XrmDatabase db, const char *name, int fallback, int min, int max)
+{
+	char *rtype;
+	XrmValue v;
+
+	if (!XrmGetResource(db, name, name, &rtype, &v) || !v.addr || !isdigit((unsigned char)*v.addr))
+		return fallback;
+	return MIN(MAX(atoi(v.addr), min), max);
+}
+
+int
+resourcechoice(XrmDatabase db, const char *name, const char **choices, int n)
+{
+	char *rtype;
+	XrmValue v;
+	int i;
+
+	if (XrmGetResource(db, name, name, &rtype, &v) && v.addr)
+		for (i = 0; i < n; i++)
+			if (!strcmp(v.addr, choices[i]))
+				return i;
+	return 0;
+}
+
+void
 loadxrdb(void)
 {
 	Atom type;
@@ -3279,6 +4116,32 @@ loadxrdb(void)
 			if (j == 7)
 				memcpy(xrdbcolors[i].dst, v.addr, 8);
 		}
+		animated = resourcenumber(db, "dwm.animated", 0, 0, 1);
+		glow = resourcenumber(db, "dwm.glow", 0, 0, 1);
+		gaps = resourcenumber(db, "dwm.gaps", gappx, 0, 100);
+		border = resourcenumber(db, "dwm.border", borderpx, 0, 50);
+		bargap = resourcenumber(db, "dwm.bargap", gaps, 0, 100);
+		barsize = resourcenumber(db, "dwm.barheight", 100, 50, 400);
+		bartext = resourcenumber(db, "dwm.bartext", 100, 50, 300);
+		*barfont = '\0';
+		if (XrmGetResource(db, "dwm.font", "dwm.font", &rtype, &v) && v.addr && strcmp(v.addr, "default"))
+			snprintf(barfont, sizeof barfont, "%s", v.addr);
+		tagstyle = resourcechoice(db, "dwm.tags", tagstyles, LENGTH(tagstyles));
+		opentags = resourcechoice(db, "dwm.opentags", opens, LENGTH(opens));
+		barright = resourcechoice(db, "dwm.barright", rights, LENGTH(rights));
+		hiddensigs = resourcenumber(db, "dwm.barhidden", 0, 0, INT_MAX);
+		leftsigs = resourcenumber(db, "dwm.barleft", 1, 0, INT_MAX);
+		middlesigs = resourcenumber(db, "dwm.barmiddle", 0, 0, INT_MAX);
+		barspace = resourcechoice(db, "dwm.barspace", spaces, LENGTH(spaces));
+		alerts = resourcechoice(db, "dwm.alert", alertnames, LENGTH(alertnames));
+		light = resourcechoice(db, "dwm.highlight", lights, LENGTH(lights));
+		lighttime = resourcenumber(db, "dwm.duration", 300, 50, 2000);
+		if (XrmGetResource(db, "dwm.easing", "dwm.easing", &rtype, &v) && v.addr)
+			sscanf(v.addr, "%lf %lf %lf %lf", &easing[0], &easing[1], &easing[2], &easing[3]);
+		tagplace = resourcechoice(db, "dwm.tagplace", places, LENGTH(places));
+		layouticon = XrmGetResource(db, "dwm.layouticon", "dwm.layouticon", &rtype, &v)
+			? resourcechoice(db, "dwm.layouticon", layouticons, LENGTH(layouticons)) : 1;
+		tagmark = resourcechoice(db, "dwm.selectedtag", tagmarks, LENGTH(tagmarks));
 		XrmDestroyDatabase(db);
 	}
 	XFree(p);
@@ -3290,9 +4153,13 @@ reloadcolors(void)
 	Clr **old = scheme;
 	Monitor *m;
 	Client *c;
-	int i;
+	int i, before[] = { gaps, bargap, barsize, bartext, border, glow };
+	char font[sizeof barfont];
 
+	strcpy(font, barfont);
+	loadtagicons();
 	loadxrdb();
+	hidetagpreview(selmon);
 	scheme = ecalloc(LENGTH(colors) + 1, sizeof(Clr *));
 	scheme[LENGTH(colors)] = drw_scm_create(drw, (const char **)colors[0], alphas[0], 3);
 	for (i = 0; i < LENGTH(colors); i++)
@@ -3304,32 +4171,204 @@ reloadcolors(void)
 		for (c = m->clients; c; c = c->next)
 			XSetWindowBorder(dpy, c->win,
 				scheme[c == selmon->sel ? SchemeSel : SchemeNorm][ColBorder].pixel);
-	drawbars();
+	if (border != before[4])
+		resizeborders();
+	else if (glow != before[5])
+		arrange(NULL);
+	if (gaps != before[0] || bargap != before[1] || barsize != before[2] || bartext != before[3]
+	|| strcmp(font, barfont))
+		resizebars();
+	else
+		updatestatus();
+}
+
+void
+drawside(int place, int x0)
+{
+	static Clr flat[3];
+	Side *side = &sides[place];
+	Segment *g;
+	Clr muted, last;
+	int i, x, part, left = place == PlaceLeft, sp = TEXTW(" ") - lrpad;
+
+	mixcolor(&muted, &scheme[SchemeNorm][ColBg], &scheme[SchemeLt][ColFg], 50);
+	last = scheme[SchemeNorm][ColBg];
+	for (i = 0; i < side->n; i++) {
+		g = &side->seg[i];
+		x = x0 + g->x;
+		if (side->style == RightArrows) {
+			part = 100 * (left ? side->n - i : i + 1) / side->n;
+			mixcolor(&flat[ColBg], &scheme[SchemeNorm][ColBg], &scheme[SchemeSel][ColBg], part);
+			flat[ColFg] = *readable(&flat[ColBg]);
+			if (i) {
+				XSetForeground(dpy, drw->gc, left ? flat[ColBg].pixel : last.pixel);
+				XFillRectangle(dpy, drw->drawable, drw->gc, left ? x - bh / 2 : x, 0, bh / 2, bh);
+			}
+			if (left && i)
+				drw_arrow(drw, x - bh / 2, 0, bh / 2, bh, 1, &last);
+			else if (!left)
+				drw_arrow(drw, x, 0, bh / 2, bh, 0, &flat[ColBg]);
+			XSetForeground(dpy, drw->gc, flat[ColBg].pixel);
+			XFillRectangle(dpy, drw->drawable, drw->gc, left ? x : x + bh / 2, 0, g->w - bh / 2, bh);
+			last = flat[ColBg];
+			if (place != PlaceRight && i == side->n - 1)
+				drw_arrow(drw, left ? x + g->w - bh / 2 : x + g->w, 0, bh / 2, bh, 1, &last);
+			statusflat = flat;
+			x += left ? sp / 2 + (i ? 0 : bh / 4) : bh / 2 + sp / 2;
+		}
+		drw_setscheme(drw, scheme[LENGTH(colors)]);
+		statusdrawtext(x, bh, g->text);
+		statusflat = NULL;
+		if (i < side->n - 1 && (side->style == RightDots || side->style == RightLines)) {
+			static Clr pair[3];
+
+			pair[ColFg] = muted;
+			pair[ColBg] = scheme[SchemeNorm][ColBg];
+			drw_setscheme(drw, pair);
+			drw_text(drw, g[0].x + g[0].w + x0, 0, g[1].x - g[0].x - g[0].w, bh, 0, separators[side->style], 0);
+		}
+	}
+	drw_setscheme(drw, scheme[SchemeNorm]);
+}
+
+void
+shapebar(Monitor *m, Spots *at)
+{
+	XRectangle r[5];
+	int n = 0, right = at->right - (sides[PlaceRight].w && barright != RightArrows ? lrpad / 2 : 0);
+
+	memset(r, 0, sizeof r);
+	if (barspace == SpaceGone) {
+		if (at->tagw + at->ltw)
+			r[n++] = (XRectangle){ at->tags, 0, at->tagw + at->ltw, bh };
+		if (sides[PlaceLeft].w)
+			r[n++] = (XRectangle){ at->left, 0, sides[PlaceLeft].w, bh };
+		if (at->titlew)
+			r[n++] = (XRectangle){ at->title, 0, at->titlew, bh };
+		if (at->midw)
+			r[n++] = (XRectangle){ at->middle, 0, at->midw, bh };
+		if (at->full > right)
+			r[n++] = (XRectangle){ right, 0, at->full - right, bh };
+		if (!n)
+			r[n++].height = 0;
+	}
+	if (m->shapes == n && !memcmp(m->shape, r, sizeof r))
+		return;
+	m->shapes = n;
+	memcpy(m->shape, r, sizeof r);
+	if (n)
+		XShapeCombineRectangles(dpy, m->barwin, ShapeBounding, 0, 0, r, n, ShapeSet, Unsorted);
+	else
+		XShapeCombineMask(dpy, m->barwin, ShapeBounding, 0, 0, None, ShapeSet);
+}
+
+void
+mixcolor(Clr *dst, Clr *a, Clr *b, int part)
+{
+	XRenderColor c = {
+		.red = (a->color.red * (100 - part) + b->color.red * part) / 100,
+		.green = (a->color.green * (100 - part) + b->color.green * part) / 100,
+		.blue = (a->color.blue * (100 - part) + b->color.blue * part) / 100,
+		.alpha = 0xffff,
+	};
+
+	if (!XftColorAllocValue(dpy, visual, cmap, &c, dst))
+		*dst = *b;
+	dst->pixel |= (unsigned long)OPAQUE << 24;
+}
+
+void
+blendcolor(Clr *dst, Clr *a, Clr *b, int part)
+{
+	unsigned long alpha = ((a->pixel >> 24 & 0xff) * (100 - part) + (b->pixel >> 24 & 0xff) * part) / 100;
+	Clr c = part <= 0 ? *a : *b;
+
+	if (part > 0 && part < 100) {
+		mixcolor(&c, a, b, part);
+		c.pixel = (c.pixel & 0xffffff) | alpha << 24;
+	}
+	*dst = c;
+}
+
+int
+brightness(Clr *c)
+{
+	return (c->color.red / 256 * 299 + c->color.green / 256 * 587 + c->color.blue / 256 * 114) / 1000;
+}
+
+Clr *
+readable(Clr *back)
+{
+	Clr *fg = &scheme[SchemeNorm][ColFg], *bg = &scheme[SchemeNorm][ColBg];
+
+	return abs(brightness(fg) - brightness(back)) >= abs(brightness(bg) - brightness(back)) ? fg : bg;
+}
+
+void
+splitside(int place)
+{
+	Side *side = &sides[place];
+	Segment g, divider = { 0 };
+	char *s = side->text, *end, next;
+	int i, edge, pad = 0, sp = TEXTW(" ") - lrpad, used = 0;
+
+	memcpy(side->text, stext, sizeof side->text);
+	side->n = side->w = 0;
+	side->style = barright == RightDefault && place != PlaceRight ? RightDots : barright;
+	g.sig = 0;
+	do {
+		end = s + strcspn(s, CONTROLS);
+		next = *end;
+		*end = '\0';
+		g.text = s;
+		g.w = *s ? statustextw(s) : 0;
+		if (g.w && g.sig == SigDivider) {
+			if (used && side->style == RightDefault)
+				divider = g;
+			used = 0;
+		} else if (g.w && (g.sig ? placeof(g.sig) : PlaceRight) == place
+		&& side->n < (int)LENGTH(side->seg) - 1) {
+			if (divider.w)
+				side->seg[side->n++] = divider;
+			divider.w = 0;
+			side->seg[side->n++] = g;
+			used = 1;
+		}
+		g.sig = next;
+		s = end + 1;
+	} while (next);
+	if (!side->n)
+		return;
+	if (place != PlaceRight && side->style != RightArrows)
+		pad = side->style == RightBoxes ? basefont->h / 3 : lrpad / 2;
+	edge = place == PlaceLeft ? 0 : place == PlaceRight ? side->n - 1 : -1;
+	side->w = pad;
+	for (i = 0; i < side->n; i++) {
+		side->seg[i].x = side->w;
+		if (side->style == RightArrows)
+			side->seg[i].w += bh / 2 + sp + (i == edge ? bh / 4 : 0);
+		side->w += side->seg[i].w;
+		if (side->style == RightBoxes)
+			side->w += basefont->h / 3;
+		else if (side->style == RightDots || side->style == RightLines || side->style == RightSpaces)
+			side->w += i < side->n - 1 ? TEXTW(separators[side->style]) - lrpad : lrpad / 2;
+	}
+	if (side->style == RightArrows && place == PlaceMiddle)
+		side->w += bh / 2;
+	if (!strcmp(stext, "dwm-"VERSION))
+		side->w += 2;
 }
 
 void
 updatestatus(void)
 {
-	if (!gettextprop(root, XA_WM_NAME, stext, sizeof(stext))) {
-		strcpy(stext, "dwm-"VERSION);
-		statusw = TEXTW(stext) - lrpad + 2;
-	} else {
-		char *text, *s, ch;
-
-		statusw  = 0;
-		for (text = s = stext; *s; s++) {
-			if ((unsigned char)(*s) < ' ') {
-				ch = *s;
-				*s = '\0';
-				statusw += statustextw(text);
-				*s = ch;
-				text = s + 1;
-			}
-		}
-		statusw += statustextw(text);
-
-	}
 	Monitor *m;
+	int i;
+
+	if (!gettextprop(root, XA_WM_NAME, stext, sizeof(stext)))
+		strcpy(stext, "dwm-"VERSION);
+	for (i = PlaceLeft; i <= PlaceRight; i++)
+		splitside(i);
 	for (m = mons; m; m = m->next)
 		drawbar(m);
 }
@@ -3388,7 +4427,7 @@ updatewmhints(Client *c)
 			wmh->flags &= ~XUrgencyHint;
 			XSetWMHints(dpy, c->win, wmh);
 		} else
-			c->isurgent = (wmh->flags & XUrgencyHint) ? 1 : 0;
+			setalert(c, (wmh->flags & XUrgencyHint) ? 1 : 0);
 		if (wmh->flags & InputHint)
 			c->neverfocus = !wmh->input;
 		else
@@ -3420,16 +4459,21 @@ leavenotify(XEvent *e)
 int
 tagatx(Monitor *m, int x)
 {
-	unsigned int i, occ = 0, tx = 0;
+	unsigned int i, occ = 0;
+	int tx;
 	Client *c;
+	Spots at = barspots(m);
 
+	if (!at.tagw || x < at.tags)
+		return -1;
+	tx = at.tags;
 	for (c = m->clients; c; c = c->next)
 		occ |= c->tags;
 	for (i = 0; i < LENGTH(tags); i++) {
 		if (!tagshown(m, occ, i))
 			continue;
-		tx += TEXTW(TAGNAME(i));
-		if (x < (int)tx)
+		tx += tagwidth(m, i);
+		if (x < tx + tagtip())
 			return i;
 	}
 	return -1;
@@ -3450,11 +4494,11 @@ showtagpreview(Monitor *m, int i)
 		occ |= c->tags;
 	for (j = 0; j < (unsigned int)i; j++)
 		if (tagshown(m, occ, j))
-			x += TEXTW(TAGNAME(j));
+			x += tagwidth(m, j);
 	w = (previewbar ? m->mw : m->ww) / scalepreview;
 	h = (previewbar ? m->mh : m->wh) / scalepreview;
 	y = m->topbar ? m->by + bh : m->by - h;
-	x += m->mx + BARPAD;
+	x += m->bx + barspots(m).tags;
 	if (x + w > m->mx + m->mw)
 		x = m->mx + m->mw - w;
 	XSetWindowBackgroundPixmap(dpy, m->tagwin, m->tagmap[i]);
@@ -3528,6 +4572,8 @@ shiftview(const Arg *arg)
 void
 view(const Arg *arg)
 {
+	unsigned int old = selmon->tagset[selmon->seltags];
+
 	if ((arg->ui & TAGMASK) == selmon->tagset[selmon->seltags])
 		return;
 	takepreview();
@@ -3535,7 +4581,9 @@ view(const Arg *arg)
 	if (arg->ui & TAGMASK)
 		selmon->tagset[selmon->seltags] = arg->ui & TAGMASK;
 	focus(NULL);
+	viewmotion = selmon->tagset[selmon->seltags] > old ? MotionNext : MotionPrev;
 	arrange(selmon);
+	viewmotion = MotionShow;
 }
 
 Client *

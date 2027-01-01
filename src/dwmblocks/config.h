@@ -3,7 +3,9 @@ static const Block blocks[] = {
 	{ "",	"sb-recording",	1,		22 },
 	{ "",	"sb-music",	10,		11 },
 	{ "",	"sb-torrents",	10,		23 },
-	/* { "",	"sb-cpu",	10,		18 }, */
+	{ "",	"sb-cpu",	10,		18 },
+	{ "",	"sb-memory",	10,		24 },
+	{ "",	"sb-disk",	60,		25 },
 	{ "",	"sb-dnd",	0,		21 },
 	{ "",	"sb-navi-update",	0,		17 },
 	{ "",	"sb-sys-updates",	0,		19 },

@@ -21,4 +21,4 @@ else
 	time=$(printf '%02d:%02d' $((s / 60)) $((s % 60)))
 fi
 
-printf '^c%s^\342\227\217^d^ %s ^c%s^\302\267^d^ \n' "${navi_term1:-#e5484d}" "$time" "$BAR_MUTED"
+bar_block "$(printf '\342\227\217')" "$time" '' "${navi_term1:-#e5484d}"

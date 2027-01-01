@@ -42,5 +42,12 @@ case $BLOCK_BUTTON in
 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
 esac
 
+[ "$BAR_CLOCK" = date-and-time ] && fmt="%a, %b %-d  $fmt"
 now=$(date "+$fmt")
-printf '^c%s^ %s^d^ \n' "$BAR_TEXT" "$now"
+if [ "$BAR_STYLE" = colored-boxes ]; then
+	bar_item "$(printf '\U000f0954')" "$now"
+elif [ "$BAR_STYLE" != default ]; then
+	bar_item '' "$now"
+else
+	printf '^c%s^ %s^d^ \n' "$BAR_TEXT" "$now"
+fi

@@ -1,7 +1,6 @@
 @import "navi-theme.rasi"
 
 configuration {
-	font: "JetBrainsMono Nerd Font Propo 11";
 	show-icons: true;
 	icon-theme: "breeze";
 	disable-history: true;
@@ -14,9 +13,9 @@ window {
 	anchor: center;
 	width: 38em;
 	background-color: @navi-bg;
-	border: 2px;
+	border: var(navi-border, 2px);
 	border-color: @navi-accent;
-	border-radius: 0px;
+	border-radius: var(navi-corners, 0px);
 	padding: 0.8em;
 }
 
@@ -30,7 +29,7 @@ inputbar {
 	background-color: @navi-muted;
 	text-color: @navi-text;
 	padding: 0.55em;
-	border-radius: 0px;
+	border-radius: var(navi-corners-inner, 0px);
 	children: [entry];
 }
 
@@ -47,12 +46,17 @@ listview {
 	spacing: 2px;
 }
 
+element {
+	padding: var(navi-corners-rows, 0px);
+}
+
 element normal.normal {
 	background-color: transparent;
 	text-color: @navi-text;
 	padding: 0.4em;
 	spacing: 0.8em;
 	children: [element-icon, element-text];
+	border-radius: var(navi-corners-inner, 0px);
 }
 
 element alternate.normal {
@@ -61,6 +65,7 @@ element alternate.normal {
 	padding: 0.4em;
 	spacing: 0.8em;
 	children: [element-icon, element-text];
+	border-radius: var(navi-corners-inner, 0px);
 }
 
 element selected.normal {
@@ -69,6 +74,7 @@ element selected.normal {
 	padding: 0.4em;
 	spacing: 0.8em;
 	children: [element-icon, element-text];
+	border-radius: var(navi-corners-inner, 0px);
 }
 
 element-icon {

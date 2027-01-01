@@ -19,10 +19,15 @@ case $(mpc 2>/dev/null | sed -n 2p) in
 	*) exit 0 ;;
 esac
 
-song=$(mpc current -f '%title%')
+if bar_placed music; then
+	tags='[[%artist% - ]%title%]' max=50 bytes=68
+else
+	tags=%title% max=30 bytes=48
+fi
+song=$(mpc current -f "$tags")
 [ -n "$song" ] || { song=$(mpc current -f '%file%'); song=${song##*/}; song=${song%.*}; }
 
-[ ${#song} -gt 30 ] && song="${song:0:29}…"
-while [ "$(printf %s "$song" | wc -c)" -gt 48 ]; do song="${song%??}…"; done
+[ ${#song} -gt $max ] && song="${song:0:$((max - 1))}…"
+while [ "$(printf %s "$song" | wc -c)" -gt $bytes ]; do song="${song%??}…"; done
 
 bar_block "$icon" "$song"

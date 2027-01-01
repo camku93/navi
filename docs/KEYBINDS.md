@@ -22,7 +22,7 @@
 | Super+Shift+t | Centered master layout |
 | Super+d | Dwindle layout (windows split in halves) |
 | Super+Shift+d | Spiral layout (halves curling inward) |
-| Super+f | Floating layout |
+| Super+r | Floating layout |
 | Super+Shift+m | Monocle layout |
 | Super+space | Toggle previous layout |
 | Super+b | Toggle bar visibility |
@@ -68,7 +68,7 @@
 | Super+c | Vim |
 | Super+Shift+c | Personal wiki (vimwiki) |
 | Super+w | Librewolf |
-| Super+r | lfv (file manager) |
+| Super+f | lfv (file manager) |
 | Super+s | htop |
 | Super+Shift+s | Battery (battop) |
 | Super+n | nmtui (network) |
@@ -87,6 +87,7 @@
 | Super+Shift+F1 | Keybind guide |
 | Super+F2 | Config files menu |
 | Super+F3 | File search |
+| Super+Shift+F4 | Appearance |
 | Super+F5 | Mount USB, disc or phone |
 | Super+Shift+F5 | Unmount USB, disc or phone |
 | Super+F6 | Display scale |

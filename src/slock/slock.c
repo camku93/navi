@@ -57,6 +57,8 @@ struct xrandr {
 	int errbase;
 };
 
+#define FONTCHARS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._+"
+
 #include "config.h"
 
 static void
@@ -500,6 +502,25 @@ themecolor(XrmDatabase db, const char *name, const char *fallback)
 	return v.addr;
 }
 
+static const char *
+themefont(XrmDatabase db, const char *fallback)
+{
+	char *type, *name;
+	const char *rest = fallback + strcspn(fallback, ":");
+	size_t len;
+	XrmValue v;
+
+	if (!XrmGetResource(db, "slock.font", "slock.font", &type, &v) || !v.addr
+	    || !strcmp(v.addr, "default") || strlen(v.addr) > 120
+	    || v.addr[strspn(v.addr, FONTCHARS)])
+		return fallback;
+	len = strlen(v.addr) + strlen(rest) + 1;
+	if (!(name = malloc(len)))
+		return fallback;
+	snprintf(name, len, "%s%s", v.addr, rest);
+	return name;
+}
+
 static void
 loadtheme(Display *dpy)
 {
@@ -515,6 +536,9 @@ loadtheme(Display *dpy)
 	dim_color = themecolor(db, "slock.dim", dim_color);
 	colorname[INIT] = dim_color;
 	base_color = themecolor(db, "slock.base", base_color);
+	clock_font = themefont(db, clock_font);
+	date_font = themefont(db, date_font);
+	prompt_font = themefont(db, prompt_font);
 }
 
 static void

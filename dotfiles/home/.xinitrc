@@ -15,6 +15,7 @@ dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESK
 [ -f "$HOME/.Xresources" ] && xrdb -merge "$HOME/.Xresources"
 display-switch --login
 navi-theme --login
+navi-appearance --bar
 eval "$(navi-scale --apply)"
 xsettingsd -c "$HOME/.config/navi/xsettingsd.conf" &
 (while ! pgrep -x dwm >/dev/null; do sleep 0.1; done; sleep 0.5; dwmblocks) &
@@ -22,8 +23,11 @@ n=${DISPLAY#*:}
 n=${n%.*}
 xlog=$(ls -t "$HOME/.local/share/xorg/Xorg.$n.log" "/var/log/Xorg.$n.log" 2>/dev/null | head -n 1)
 if [ -z "$xlog" ] || ! grep -qs DRISWRAST "$xlog"; then
-	picom &
-	(sleep 2; pgrep -x picom >/dev/null || picom --backend xrender) &
+	effects=$(navi-appearance --login)
+	# shellcheck disable=SC2086
+	picom $effects &
+	# shellcheck disable=SC2086
+	(sleep 2; pgrep -x picom >/dev/null || picom --backend xrender $effects) &
 fi
 dunst &
 xss-lock -- navi-lock &

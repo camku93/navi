@@ -22,6 +22,8 @@ libx11
 libxft
 libxinerama
 libxi
+libxext
+libxdamage
 imlib2
 libxrandr
 harfbuzz

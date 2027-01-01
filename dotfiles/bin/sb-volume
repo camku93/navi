@@ -27,7 +27,7 @@ show() {
 
 if timeout 1 pamixer --get-mute | grep -q "true"; then
 	show "Volume" "Muted"
-	bar_button "$icon_mute"
+	bar_button "$icon_mute" "$(bar_number 0%)"
 	exit
 fi
 
@@ -46,4 +46,4 @@ else
 	icon="$icon_mute"
 fi
 
-bar_button "$icon"
+bar_button "$icon" "$(bar_number "$vol%")"

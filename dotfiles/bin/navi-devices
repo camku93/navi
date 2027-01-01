@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 saved="$HOME/.config/navi/webcam"
-menu="$HOME/.config/rofi/menu.rasi"
 
 webcams() {
 	local d
@@ -12,7 +11,7 @@ webcams() {
 		*"IR Camera"* | *Infrared*) continue ;;
 		esac
 		printf '/dev/%s\t%s\n' "${d##*/}" "$(cat "$d/name")"
-	done
+	done | awk -F '\t' '{ n = ++seen[$2]; print $1 "\t" $2 (n > 1 ? " (" n ")" : "") }'
 }
 
 webcam() {
@@ -50,10 +49,17 @@ layout_name() {
 	' /usr/share/X11/xkb/rules/base.lst 2>/dev/null || echo "$code"
 }
 
-if [ "$1" = --webcam ]; then
-	webcam
-	exit
-fi
+use_webcam() {
+	mkdir -p "${saved%/*}"
+	printf '%s\n' "$1" > "$saved"
+}
+
+case $1 in
+--webcam) webcam; exit ;;
+--webcams) webcams; exit ;;
+--mics) mics; exit ;;
+--use-webcam) use_webcam "$2"; exit ;;
+esac
 
 esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 current="<span alpha='50%'>(current)</span>"
@@ -87,16 +93,21 @@ name=$(layout_name)
 [ -n "$name" ] && row="$row: $(esc "$name")"
 rows+=("$row") actions+=("kbd")
 
-pick=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -no-custom -markup-rows -format i -p Devices -theme "$menu") || exit 0
+# shellcheck source=/dev/null
+. "$HOME/.local/bin/navi-menu"
+menu_open
+pick=$(printf '%s\n' "${rows[@]}" | menu_ask Devices 0) || exit 0
+[[ $pick =~ ^[0-9]+$ ]] || exit 0
 IFS=$'\t' read -r kind id label <<< "${actions[$pick]}"
 
 case $kind in
-kbd) exec keyboard-layout ;;
+kbd)
+	menu_hide
+	exec keyboard-layout ;;
 mic)
 	pactl set-default-source "$id" && notify-send "Microphone" "$label" ;;
 cam)
-	mkdir -p "${saved%/*}"
-	printf '%s\n' "$label" > "$saved"
+	use_webcam "$label"
 	notify-send "Webcam" "$label"
 	if [ ! -d "${XDG_RUNTIME_DIR:-/tmp}/navi-record" ]; then
 		if pgrep -f "mpv.*--title=webcam-tiled" >/dev/null; then

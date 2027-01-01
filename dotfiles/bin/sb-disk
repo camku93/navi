@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. ~/.local/bin/bar-colors.sh
+
+bar_hidden disk && exit
+
+case $BLOCK_BUTTON in
+	1) notify-send "Disk" "$(df -h --output=avail / | sed -n '2s/ //gp') free" ;;
+	3) notify-send -- "Disk" "- Shows how full the disk is
+- Click to see how much space is left" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+bar_block "$(printf '\363\260\213\212')" "$(df --output=pcent / | sed -n '2s/ //gp')"

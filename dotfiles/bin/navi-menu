@@ -1,0 +1,69 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+if [ -n "${ROFI_RETV:-}" ] && [ -d "${NAVI_MENU:-}" ]; then
+	cd "$NAVI_MENU" || exit
+	[ "$ROFI_RETV" = 0 ] || printf '%s\t%s\t%s\n' "$ROFI_RETV" "${ROFI_INFO:-}" "${1:-}" > choice
+	read -r -t 15 _ <> ready && cat page
+	exit 0
+fi
+
+menu_open() {
+	if [ -d "${NAVI_MENU:-}" ]; then
+		exec {menu_choice}<>"$NAVI_MENU/choice" {menu_ready}<>"$NAVI_MENU/ready"
+		return
+	fi
+	NAVI_MENU=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/navi-menu.XXXXXX") || exit 1
+	export NAVI_MENU
+	mkfifo "$NAVI_MENU/choice" "$NAVI_MENU/ready"
+	exec {menu_choice}<>"$NAVI_MENU/choice" {menu_ready}<>"$NAVI_MENU/ready"
+	trap menu_close EXIT
+}
+
+menu_hide() {
+	local i
+	[ -e "$NAVI_MENU/open" ] || return 0
+	: > "$NAVI_MENU/page"
+	[ -e "$NAVI_MENU/quit" ] || echo >&"$menu_ready"
+	for i in $(seq 50); do [ -e "$NAVI_MENU/quit" ] && break; sleep 0.02; done
+	while read -r -t 0.01 -u "$menu_choice" _; do :; done
+	while read -r -t 0.01 -u "$menu_ready" _; do :; done
+	rm -f "$NAVI_MENU/open" "$NAVI_MENU/quit"
+}
+
+menu_close() {
+	menu_hide
+	rm -rf "$NAVI_MENU"
+}
+
+menu_ask() {
+	local prompt=$1 row=$2 how info text i=0
+	[ -e "$NAVI_MENU/quit" ] && return 1
+	{
+		printf '\0prompt\x1f%s\n' "$prompt"
+		printf '\0%s\x1ftrue\n' use-hot-keys keep-selection markup-rows
+		printf '\0new-selection\x1f%s\n' "$row"
+		while IFS= read -r text; do
+			printf '%s\0info\x1f%s\n' "$text" "$i"
+			i=$((i + 1))
+		done
+	} > "$NAVI_MENU/page"
+	echo >&"$menu_ready"
+	if [ ! -e "$NAVI_MENU/open" ]; then
+		: > "$NAVI_MENU/open"
+		{
+			[ ! -f "${MENU_FONTS:-}" ] || export FONTCONFIG_FILE="$MENU_FONTS"
+			rofi -show menu -modi "menu:$HOME/.local/bin/navi-menu" -i -selected-row "$row" \
+				-kb-cancel "Control+g,Control+bracketleft" -kb-custom-1 Escape -theme "$HOME/.config/rofi/menu.rasi" \
+				${MENU_LINES:+-theme-str "listview { lines: $MENU_LINES; }"}
+			: > "$NAVI_MENU/quit"
+			echo >&"$menu_choice"
+		} >/dev/null 2>&1 &
+	fi
+	IFS=$'\t' read -r -u "$menu_choice" how info text
+	case $how in
+	1) echo "$info" ;;
+	2) echo "=$info$text" ;;
+	*) return 1 ;;
+	esac
+}

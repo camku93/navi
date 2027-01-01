@@ -1,0 +1,1051 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -u
+
+STATE="$HOME/.config/navi/appearance"
+CONF="$HOME/.config/picom/picom.conf"
+OUT="$HOME/.config/picom/navi-picom.conf"
+ICONS="$HOME/.cache/dwm-tagicons"
+MENU_FONTS="$HOME/.config/navi/fonts/fonts.conf"
+MENU_LINES=11
+KEYS=(corners open close move tags highlight rofi notes alert bounce feel speed gaps border outline glow_size glow_strength glow_color padding bar_tags bar_selected bar_sort bar_right bar_numbers bar_clock bar_space bar_tagplace bar_layout bar_left bar_middle bar_hidden bar_height bar_text bar_gap font_bar font_terminal font_programs text_menus text_terminal text_programs)
+
+defaults() { corners=0 open=off close=off move=off tags=off highlight=instant rofi=same notes=same alert=off bounce=light feel=smooth speed=300 gaps=default border=default outline=solid glow_size=24 glow_strength=100 glow_color=accent padding=default bar_tags=numbers bar_selected=block bar_sort=with-icons bar_right=default bar_numbers=off bar_clock=time bar_space=filled bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk' bar_height=100 bar_text=100 bar_gap=default font_bar=default font_terminal=default font_programs=default text_menus=100 text_terminal=100 text_programs=100; }
+
+defaults
+# shellcheck disable=SC1090
+[ -f "$STATE" ] && . "$STATE"
+[[ $corners =~ ^[0-9]{1,2}$ ]] || corners=0
+[[ $speed =~ ^[0-9]{2,4}$ ]] || speed=300
+[[ $glow_size =~ ^[0-9]{1,2}$ ]] || glow_size=24
+[[ $glow_strength =~ ^[0-9]{1,3}$ ]] || glow_strength=100
+drawn="$bar_right $bar_numbers $bar_clock $bar_left $bar_middle $bar_hidden"
+
+save() {
+	local k
+	mkdir -p "${STATE%/*}"
+	for k in "${KEYS[@]}"; do printf "%s='%s'\n" "$k" "${!k}"; done > "$STATE"
+}
+
+seconds() { printf '%d.%03d' $(($1 / 1000)) $(($1 % 1000)); }
+
+timing() {
+	printf '%s = { curve = "%s"; duration = %s; start = %s; end = %s; };\n' "$1" "$2" "$(seconds "$speed")" "$3" "$4"
+}
+
+overshoot() {
+	case $bounce$feel in
+	lightbouncy) echo 1.4 ;;
+	strongbouncy) echo 1.8 ;;
+	mediumspring) echo 1.9 ;;
+	strongspring) echo 2.4 ;;
+	*) echo 1.56 ;;
+	esac
+}
+
+curve() {
+	case $feel in
+	snappy) printf 'cubic-bezier(0.05, 0.9, 0.1, 1)' ;;
+	gentle) printf 'cubic-bezier(0.65, 0, 0.35, 1)' ;;
+	even) printf 'linear' ;;
+	bouncy | spring) printf 'cubic-bezier(0.34, %s, 0.64, 1)' "$(overshoot)" ;;
+	*) printf 'cubic-bezier(0.35, 0, 0.25, 1)' ;;
+	esac
+}
+
+out_curve() {
+	case $feel in
+	bouncy | spring) printf 'cubic-bezier(0.36, 0, 0.66, %s)' "$(awk -v y="$(overshoot)" 'BEGIN { print 1 - y }')" ;;
+	*) curve ;;
+	esac
+}
+
+blend() {
+	if [ "$feel" = even ]; then printf 'linear'; else printf 'cubic-bezier(0.45, 0, 0.55, 1)'; fi
+}
+
+scaled() {
+	printf 'scale-x = "%s"; scale-y = "%s"; offset-x = "(1 - scale-x) / 2 * window-width"; offset-y = "(1 - scale-y) / 2 * window-height";\n' "$1" "$2"
+}
+
+crop() { printf 'crop-x = "%s"; crop-y = "%s"; crop-width = "%s"; crop-height = "%s";\n' "$@"; }
+
+spread() { if [ "$outline" = solid ]; then echo 0; else echo "$glow_size"; fi; }
+
+shape() {
+	local s=+ w=window-width h=window-height x=window-x y=window-y mon=window-monitor solid='opacity = 1; blur-opacity = 1; shadow-opacity = 1;'
+	local g
+	g=$(spread)
+	[ "$2" = in ] && s=-
+	case $1 in
+	grow) scaled '1 - 0.4 * user-a' '1 - 0.4 * user-a' ;;
+	bounce) scaled '1 - 0.3 * user-a' '1 - 0.3 * user-a' ;;
+	slide-*) crop "$x - $g" "$y - $g" "$w + $((2 * g))" "$h + $((2 * g))"; echo "$solid" ;;&
+	fly-*) crop $mon-x $mon-y $mon-width $mon-height; echo "$solid" ;;&
+	slide-right) echo "offset-x = \"0 $s user-a * ($w + $((2 * g)))\";" ;;
+	slide-left) echo "offset-x = \"0 $s (0 - user-a) * ($w + $((2 * g)))\";" ;;
+	slide-down) echo "offset-y = \"0 $s user-a * ($h + $((2 * g)))\";" ;;
+	slide-up) echo "offset-y = \"0 $s (0 - user-a) * ($h + $((2 * g)))\";" ;;
+	fly-right | fly-left | fly-down | fly-up)
+		case $1$2 in
+		fly-rightin | fly-leftout) echo "offset-x = \"user-a * (0 - ($x - $mon-x + $w))\";" ;;
+		fly-leftin | fly-rightout) echo "offset-x = \"user-a * ($mon-x + $mon-width - $x)\";" ;;
+		fly-downin | fly-upout) echo "offset-y = \"user-a * (0 - ($y - $mon-y + $h))\";" ;;
+		fly-upin | fly-downout) echo "offset-y = \"user-a * ($mon-y + $mon-height - $y)\";" ;;
+		esac ;;
+	esac
+	case $1 in
+	grow | bounce) echo 'shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y";' ;;
+	slide-right | slide-left | fly-right | fly-left) echo 'shadow-offset-x = "offset-x";' ;;
+	slide-* | fly-*) echo 'shadow-offset-y = "offset-y";' ;;
+	esac
+	case $1 in fade | grow | bounce) echo 'opacity = "1 - user-f"; blur-opacity = "opacity"; shadow-opacity = "opacity";' ;; esac
+}
+
+script() {
+	local trigger=$1 style=$2 way=$3 feel=$feel speed=$speed early late
+	early=$(blend) late=$early
+	[ "$style" = bounce ] && feel=spring speed=$((speed * 14 / 10)) early='cubic-bezier(0, 0.6, 0.2, 1)' late='cubic-bezier(0.8, 0, 0.9, 0.5)'
+	case $trigger in
+	open) echo '{ triggers = [ "open", "show" ];' ;;
+	close) echo '{ triggers = [ "close", "hide" ]; suppressions = [ "close" ];' ;;
+	*) printf '{ triggers = [ "%s" ];\n' "$trigger" ;;
+	esac
+	if [ "$way" = in ]; then
+		timing user-a "$(curve)" 1 0
+		timing user-f "$early" 1 0
+	else
+		timing user-a "$(out_curve)" 0 1
+		timing user-f "$late" 0 1
+	fi
+	shape "$style" "$way"
+	printf '},\n'
+}
+
+moving() {
+	local feel=$feel move=$move
+	[ "$move" = bounce ] && feel=bouncy move=glide
+	printf '{ triggers = [ "geometry" ];\n'
+	timing user-a "$(curve)" 1 0
+	timing user-f "$(blend)" 1 0
+	case $move in
+	glide)
+		timing scale-x "$(curve)" '"window-width-before / window-width"' 1
+		timing scale-y "$(curve)" '"window-height-before / window-height"' 1
+		timing offset-x "$(curve)" '"window-x-before - window-x"' 0
+		timing offset-y "$(curve)" '"window-y-before - window-y"' 0
+		echo 'shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y";' ;;
+	slide)
+		timing offset-x "$(curve)" '"window-x-before - window-x"' 0
+		timing offset-y "$(curve)" '"window-y-before - window-y"' 0
+		echo 'shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y";' ;;
+	*) shape "$move" in ;;
+	esac
+	printf '},\n'
+}
+
+motion() {
+	printf '{ match = "_NAVI_MOTION@ = %s"; animations = (\n' "$1"
+	shift
+	"$@"
+	printf '); },\n'
+}
+
+waiting() { printf '{ triggers = [ "open", "show" ]; opacity = 1; },\n'; }
+
+still() { printf '{ triggers = [ "geometry" ]; opacity = 1; },\n'; }
+
+leave() {
+	local g x=${1:-0} y=${2:-0} from_x='window-x-before - window-x' from_y='window-y-before - window-y'
+	g=$(spread)
+	printf '{ triggers = [ "geometry" ];\n'
+	timing user-f "$(blend)" 0 1
+	timing offset-x "$(curve)" "\"$from_x\"" "\"$from_x + $x\""
+	timing offset-y "$(curve)" "\"$from_y\"" "\"$from_y + $y\""
+	echo 'shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y";'
+	timing crop-x linear "\"window-x-before - $g\"" "\"window-x-before - $g\""
+	timing crop-y linear "\"window-y-before - $g\"" "\"window-y-before - $g\""
+	printf 'crop-width = "window-width + %s"; crop-height = "window-height + %s";\n' $((2 * g)) $((2 * g))
+	printf 'opacity = "1 - user-f"; blur-opacity = "opacity"; shadow-opacity = "opacity"; },\n'
+}
+
+drift() {
+	printf '{ triggers = [ "geometry" ];\n'
+	timing user-f "$(blend)" 1 0
+	timing offset-x "$(curve)" "$1" 0
+	echo 'shadow-offset-x = "offset-x";'
+	crop window-monitor-x window-monitor-y window-monitor-width window-monitor-height
+	printf 'opacity = "1 - user-f"; blur-opacity = "opacity"; shadow-opacity = "opacity"; },\n'
+}
+
+cap() { echo $((corners < $1 ? corners : $1)); }
+
+round() { [ "$corners" -gt 0 ] && printf '{ match = "%s"; corner-radius = %s; },\n' "$1" "$2"; }
+
+appear() {
+	[ "$1" = off ] || script open "$1" in
+	[ "$2" = off ] || script close "$2" out
+}
+
+back() {
+	case $1 in
+	*-up) echo "${1%up}down" ;;
+	*-down) echo "${1%down}up" ;;
+	*-left) echo "${1%left}right" ;;
+	*-right) echo "${1%right}left" ;;
+	*) echo "$1" ;;
+	esac
+}
+
+popup() {
+	printf '{ match = "class_g = '"'%s'"'"; animations = (\n' "$1"
+	if [ "$2" = same ]; then appear "$open" "$close"; else appear "$2" "$(back "$2")"; fi
+	printf '); },\n'
+}
+
+hop() {
+	printf 'user-%s = { curve = "linear"; start = 0; end = 1; delay = %s; duration = %s; };\n' "$1" "$(seconds $((speed * 3 * $2 / 100)))" "$(seconds $((speed * 3 * $3 / 100)))"
+}
+
+alerts() {
+	local high
+	case $alert in window | both) ;; *) return ;; esac
+	case $bounce in light) high=12 ;; medium) high=20 ;; *) high=32 ;; esac
+	printf '{ match = "_NAVI_ALERT@ = 1"; shadow-color = "#010101"; animations = ( { triggers = [ "color" ];\n'
+	hop a 0 42
+	hop b 42 33
+	hop c 75 25
+	printf 'offset-y = "0 - %s * (user-a * (1 - user-a) + 0.4 * user-b * (1 - user-b) + 0.12 * user-c * (1 - user-c))";\n' $((high * 4))
+	printf 'shadow-offset-y = "offset-y"; } ); },\n'
+}
+
+rules() {
+	local n windows='!override_redirect && !fullscreen' menus="class_g = 'Rofi' || class_g = 'Dunst'"
+	local popups="override_redirect && (window_type = 'popup_menu' || window_type = 'dropdown_menu' || window_type = 'menu' || window_type = 'combo' || window_type = 'tooltip')"
+	round "$windows" "$corners"
+	round "_NAVI_ROUND@ = 1" "$(cap 12)"
+	round "$popups" "$(cap 8)"
+	round "$menus" "$corners"
+	glow "$windows && _NAVI_FOCUS@ = 1"
+	glow "$menus"
+	printf '{ match = "%s"; animations = (\n' "$windows"
+	appear "$open" "$close"
+	[ "$move" = off ] || moving
+	printf '); },\n'
+	printf '{ match = "%s"; animations = (\n' "$popups"
+	appear "${open/#fly-*/fade}" "${close/#fly-*/fade}"
+	printf '); },\n'
+	popup Rofi "$rofi"
+	popup Dunst "$notes"
+	alerts
+	motion 1 still
+	[ "$open" = off ] || motion 8 waiting
+	if [ "$open" = off ]; then motion 9 still; else motion 9 script geometry "$open" in; fi
+	case $tags in
+	off) for n in 2 3 4 5 6 7; do motion $n still; done ;;
+	slide-and-fade)
+		motion 2 script geometry fade in; motion 3 drift 120; motion 4 drift -120
+		motion 5 leave; motion 6 leave -120; motion 7 leave 120 ;;
+	*)
+		for n in 5 6 7; do motion $n leave; done
+		[ "$tags" = bounce ] && local feel=bouncy
+		case $tags in
+		slide-sideways | bounce) motion 2 script geometry fly-down in; motion 3 script geometry fly-left in; motion 4 script geometry fly-right in ;;
+		slide-up-and-down) motion 2 script geometry fly-down in; motion 3 script geometry fly-up in; motion 4 script geometry fly-down in ;;
+		*) for n in 2 3 4; do motion $n script geometry "$tags" in; done ;;
+		esac ;;
+	esac
+}
+
+animated() { if [ "$open" = off ]; then echo 0; else echo 1; fi; }
+
+idle() {
+	[ "$corners$open$close$move$tags$outline" = 0offoffoffoffsolid ] || return 1
+	case $rofi$notes in samesame | sameoff | offsame | offoff) ;; *) return 1 ;; esac
+	case $alert in window | both) return 1 ;; esac
+}
+
+line() { if [ "$outline" = faded ]; then echo 0; else echo "$border"; fi; }
+
+glow_hex() {
+	local hex
+	case $glow_color in
+	white) hex='#ffffff' ;;
+	black) hex='#000000' ;;
+	*) hex=$(grep -o 'navi-accent:[ \t]*#[0-9a-fA-F]\{6\}' "$HOME/.config/rofi/navi-theme.rasi" 2>/dev/null | head -n 1) ;;
+	esac
+	hex=${hex##*#}
+	echo "#${hex:-b8567f}"
+}
+
+glow() {
+	[ "$outline" = solid ] && return
+	printf '{ match = "%s"; shadow = true; full-shadow = false; shadow-color = "%s"; },\n' "$1" "$(glow_hex)"
+}
+
+write() {
+	mkdir -p "${OUT%/*}"
+	{
+		[ "$outline" = solid ] || printf 'shadow-radius = %s;\nshadow-offset-x = -%s;\nshadow-offset-y = -%s;\nshadow-opacity = %s;\n' \
+			"$glow_size" "$glow_size" "$glow_size" "$(awk -v n="$glow_strength" 'BEGIN { printf "%.2f", n / 100 }')"
+		RULES=$(rules) OUTLINE=$outline awk '
+			ENVIRON["OUTLINE"] != "solid" && !depth {
+				gsub(/(^|;)[ \t]*shadow-(radius|offset-x|offset-y|opacity)[ \t]*[=:][^;#]*;?/, ";")
+				sub(/^;/, "")
+			}
+			{
+				line = $0
+				gsub(/"[^"]*"/, "", line)
+				sub(/(#|\/\/).*/, "", line)
+				depth += gsub(/[[({]/, "", line) - gsub(/[])}]/, "", line)
+			}
+			!done && /^[ \t]*rules[ \t]*[=:]/ {
+				at = index($0, "(")
+				if (at) {
+					print substr($0, 1, at)
+					print ENVIRON["RULES"]
+					print substr($0, at + 1)
+					done = 1
+					next
+				}
+			}
+			{ print }
+			END { if (!done) print "rules = (\n" ENVIRON["RULES"] "\n);" }' "$CONF"
+	} > "$OUT.tmp" && mv "$OUT.tmp" "$OUT"
+}
+
+has_font() { [ "$1" != default ] && [ -n "$(fc-list "$1" family 2>/dev/null)" ]; }
+
+sized() { awk -v n="$1" -v p="$2" 'BEGIN { printf "%.4g", n * p / 100 }'; }
+
+columns() {
+	if [[ $font_bar =~ ^default$|\ Nerd\ Font|\ (Mono|Code)$ ]] || fc-list "$font_bar" spacing | grep -q '=\(90\|100\)$'; then
+		cat
+	else
+		sed -E 's/([^ ]) {2,}/\1: /'
+	fi
+}
+
+menu_font() {
+	has_font "$font_bar" && printf '%s,' "$font_bar"
+	echo "JetBrainsMono Nerd Font Propo"
+}
+
+terminal_font() {
+	local own size
+	own=$(sed -n 's/^st\.font:[ \t]*//p' "$HOME/.Xresources" 2>/dev/null | tail -n 1)
+	: "${own:=DejaVuSansM Nerd Font Mono:size=13.5:antialias=true:autohint=true}"
+	size=${own#*size=}
+	size=${size%%[!0-9.]*}
+	has_font "$font_terminal" && own=$font_terminal:${own#*:}
+	[ "$text_terminal" = 100 ] || own=${own/size=$size/size=$(sized "${size:-12}" "$text_terminal")}
+	echo "$own"
+}
+
+program_font() {
+	local own size
+	[ "$font_programs$text_programs" = default100 ] && return
+	own=$(sed -n 's/^gtk-font-name[ \t]*=[ \t]*//p' "$HOME/.config/gtk-3.0/settings.ini" 2>/dev/null | tail -n 1)
+	size=${own##* }
+	if [[ $size =~ ^[0-9.]+$ ]]; then own=${own% *}; else size=10; fi
+	has_font "$font_programs" && own=$font_programs
+	printf 'Gtk/FontName "%s %s"\n' "${own:-Sans}" "$(sized "$size" "$text_programs")"
+}
+
+apply_fonts() {
+	local ui=default conf="$HOME/.config/navi/xsettingsd.conf"
+	has_font "$font_bar" && ui=$font_bar
+	printf 'dwm.font: %s\nslock.font: %s\nst.font: %s\n' "$ui" "$ui" "$(terminal_font)" | xrdb -merge
+	[ -f "$conf" ] || return 0
+	{
+		grep -v '^Gtk/FontName ' "$conf"
+		program_font
+	} > "$conf.tmp" && mv "$conf.tmp" "$conf"
+	pkill -HUP -x xsettingsd
+	return 0
+}
+
+menus() {
+	local rofi="$HOME/.config/rofi/navi-theme.rasi" dunst="$HOME/.config/dunst/dunstrc.d/navi-corners.conf"
+	if [ -f "$rofi" ]; then
+		{
+			grep -v 'navi-corners\|navi-border\|navi-font' "$rofi"
+			printf 'configuration { font: "%s %s"; } // navi-font\n' "$(menu_font)" "$(sized 11 "$text_menus")"
+			[ "$corners" -gt 0 ] && printf '* { navi-corners: %spx; navi-corners-inner: %spx; navi-corners-rows: 0px %spx; }\n' "$corners" "$(cap 8)" "$(cap 8)"
+			[ "$(line)" = default ] || printf '* { navi-border: %spx; }\n' "$(line)"
+		} > "$rofi.tmp"
+		mv "$rofi.tmp" "$rofi"
+	fi
+	if [ "$corners$border" != 0default ]; then
+		mkdir -p "${dunst%/*}"
+		{
+			printf '[global]\n    corner_radius = %s\n' "$corners"
+			[ "$border" = default ] || printf '    frame_width = %s\n' "$border"
+		} > "$dunst"
+	else
+		rm -f "$dunst"
+	fi
+	dunst=${dunst%/*}/navi-fonts.conf
+	if [ "$font_bar$text_menus" = default100 ]; then
+		rm -f "$dunst"
+	else
+		mkdir -p "${dunst%/*}"
+		printf '[global]\n    font = %s %s\n' "$(menu_font)" "$(sized 10 "$text_menus")" > "$dunst"
+	fi
+}
+
+restart_picom() {
+	local i
+	pkill -x picom
+	for i in $(seq 20); do pgrep -x picom >/dev/null || break; sleep 0.1; done
+	setsid -f "$@" >/dev/null 2>&1
+}
+
+refresh_terminals() {
+	local pid mask
+	for pid in $(pgrep -x st); do
+		mask=$(awk '/^SigCgt:/ {print $2}' "/proc/$pid/status" 2>/dev/null)
+		[ -n "$mask" ] && (( 0x$mask & 0x200 )) && kill -USR1 "$pid"
+	done
+}
+
+apply() {
+	local args
+	write || return 1
+	menus
+	pgrep -x dunst >/dev/null && dunstctl reload >/dev/null 2>&1
+	printf 'st.corners: %s\ndwm.animated: %s\n' "$corners" "$(animated)" | xrdb -merge
+	refresh_terminals
+	read -ra args <<< "$(ps -o args= -C picom | head -n 1)"
+	if [ ${#args[@]} -eq 0 ]; then
+		notify-send "Appearance" "Effects need picom, and it isn't running."
+	elif [[ " ${args[*]} " != *" $OUT "* ]]; then
+		restart_picom "${args[@]}" --config "$OUT"
+	else
+		(sleep 0.3; pgrep -x picom >/dev/null || restart_picom "${args[@]}") >/dev/null 2>&1 &
+	fi
+}
+
+has_icons() { [ "$1" = icons ] || [ "$1" = number-and-icon ]; }
+
+shown_tags() {
+	if grep -qs '^1' "$ICONS"; then
+		if has_icons "$bar_tags"; then echo "$bar_tags"; else echo icons; fi
+	elif has_icons "$bar_tags"; then
+		echo numbers
+	else
+		echo "$bar_tags"
+	fi
+}
+
+own_mark() { [ "$1" = filled-and-hollow-dots ] || [ "$1" = stretched-dot ]; }
+
+set_tags() {
+	mkdir -p "${ICONS%/*}"
+	if has_icons "$1"; then echo 1; else echo 0; fi > "$ICONS"
+	if own_mark "$1"; then
+		[ "$bar_selected" = block ] && bar_selected=color-only
+	elif own_mark "$bar_tags" && [ "$bar_selected" = color-only ]; then
+		bar_selected=block
+	fi
+	bar_tags=$1
+}
+
+ITEMS=(window-title:0 music:11 torrents:23 cpu:18 memory:24 disk:25 do-not-disturb:21 navi-updates:17 system-updates:19 mail:12 bluetooth:20 network:4 volume:10 battery:3 clock:1 help:15 power:16)
+
+signals() {
+	local i mask=0
+	for i in "${ITEMS[@]}"; do
+		[[ " $1 " == *" ${i%:*} "* ]] && mask=$((mask | 1 << ${i#*:}))
+	done
+	echo $mask
+}
+
+item_place() {
+	if [[ " $bar_hidden " == *" $1 "* ]]; then echo hidden
+	elif [[ " $bar_left " == *" $1 "* ]]; then echo left
+	elif [[ " $bar_middle " == *" $1 "* ]]; then echo middle
+	else echo right; fi
+}
+
+without() { xargs <<< " $(sed "s/ $2 / /" <<< " $1 ") "; }
+
+place_item() {
+	bar_hidden=$(without "$bar_hidden" "$1")
+	bar_left=$(without "$bar_left" "$1")
+	bar_middle=$(without "$bar_middle" "$1")
+	case $2 in
+	hidden) bar_hidden="${bar_hidden:+$bar_hidden }$1" ;;
+	left) bar_left="${bar_left:+$bar_left }$1" ;;
+	middle) bar_middle="${bar_middle:+$bar_middle }$1" ;;
+	esac
+}
+
+refresh_blocks() {
+	local now="$bar_right $bar_numbers $bar_clock $bar_left $bar_middle $bar_hidden"
+	[ "$now" = "$drawn" ] && return
+	drawn=$now
+	pgrep -x dwmblocks >/dev/null || return 0
+	pkill -x dwmblocks
+	setsid -f dwmblocks >/dev/null 2>&1
+}
+
+apply_highlight() {
+	local curve feel=$feel highlight=$highlight
+	[ "$highlight" = bounce ] && feel=bouncy highlight=slide
+	curve=$(curve)
+	[ "$curve" = linear ] && curve="0 0 1 1"
+	curve=${curve#*\(}
+	curve=${curve%)}
+	xrdb -merge <<-EOF
+	dwm.highlight: $highlight
+	dwm.duration: $speed
+	dwm.alert: $alert
+	dwm.easing: ${curve//,/}
+	EOF
+}
+
+apply_bar() {
+	apply_highlight
+	xrdb -merge <<-EOF
+	dwm.tags: $bar_tags
+	dwm.selectedtag: $bar_selected
+	dwm.barspace: $bar_space
+	dwm.opentags: $bar_sort
+	dwm.tagplace: $bar_tagplace
+	dwm.layouticon: $bar_layout
+	dwm.barright: $bar_right
+	dwm.barleft: $(signals "$bar_left")
+	dwm.barmiddle: $(signals "$bar_middle")
+	dwm.barhidden: $(signals "$bar_hidden")
+	dwm.barheight: $bar_height
+	dwm.bartext: $bar_text
+	dwm.bargap: $bar_gap
+	dwm.gaps: $gaps
+	dwm.border: $(line)
+	dwm.glow: $([ "$outline" = solid ] && echo 0 || echo 1)
+	st.padding: $padding
+	EOF
+	apply_fonts
+	refresh_blocks
+	navi-scale --popups
+}
+
+label() {
+	case $1 in
+	grow) echo Zoom ;;
+	fly) echo "Slide across the screen" ;;
+	fly-*) echo "Slide ${1#fly-} across the screen" ;;
+	glide) echo "Move and resize" ;;
+	slide-sideways) echo Sideways ;;
+	slide-up-and-down) echo "Up and down" ;;
+	even) echo Linear ;;
+	bouncy) echo Bounce ;;
+	block) echo "Filled box" ;;
+	rounded) echo "Rounded box" ;;
+	line-under) echo Underline ;;
+	color-only) echo "Colored text" ;;
+	number-and-icon) echo "Numbers and icons" ;;
+	with-icons) echo "With icons" ;;
+	filled) echo "Full bar" ;;
+	gone) echo "Behind modules only" ;;
+	short) echo "Short bar" ;;
+	alone) echo "Alone in the center" ;;
+	on) echo On ;;
+	same) echo "Same as windows" ;;
+	tag) echo "Bounce the tag" ;;
+	window) echo "Bounce the window" ;;
+	both) echo "Bounce both" ;;
+	middle) echo Center ;;
+	*) sed 's/^./\U&/' <<< "${1//-/ }" ;;
+	esac
+}
+
+amount() {
+	case $1 in
+	default) echo Default ;;
+	0) echo None ;;
+	*) echo "$1$2" ;;
+	esac
+}
+
+dim() { echo "<span alpha='65%'>$1</span>"; }
+
+row() { if [ -n "${2:-}" ]; then printf '%-26s%s\n' "$1" "$2"; else echo "$1"; fi; }
+
+marked() { [ "$1" = "$2" ] && echo " <span alpha='65%'>(current)</span>"; }
+
+pick() {
+	local cur=$1 prompt=$2 s i=0 at=0
+	shift 2
+	for s in "$@"; do [ "${s%%|*}" = "$cur" ] && at=$i; i=$((i + 1)); done
+	i=$(for s in "$@"; do
+		if [[ $s == *"|"* ]]; then
+			echo "$(row "$(label "${s%%|*}")" "$(dim "${s#*|}")")$(marked "${s%%|*}" "$cur")"
+		else
+			echo "$(label "$s")$(marked "$s" "$cur")"
+		fi
+	done | columns | menu_ask "$prompt" "$at") || return 1
+	[[ $i =~ ^[0-9]+$ ]] || { printf '%s' "$cur"; return; }
+	i=$((i + 1))
+	s=${!i}
+	printf '%s' "${s%%|*}"
+}
+
+pick_style() {
+	local cur=$1 prompt=$2 v way slide fly zoom jump
+	if [ "$3" = in ]; then
+		zoom="Grows to full size while it fades in" jump="Pops in with a little bounce" slide="Slides open in its own spot" fly="Comes in from the edge of the screen"
+	else
+		zoom="Shrinks while it fades out" jump="Swells a little, then shrinks away" slide="Slides shut in its own spot" fly="Goes out past the edge of the screen"
+	fi
+	while :; do
+		v=$(pick "${cur%%-*}" "$prompt" "${@:4}" off "fade|Fades $3" "grow|$zoom" "bounce|$jump" "slide|$slide" "fly|$fly") || return 1
+		case $v in
+		slide | fly)
+			way=$(pick "${cur#"$v"-}" "Direction" up down left right) || continue
+			case $way in up | down | left | right) v=$v-$way ;; *) continue ;; esac ;;
+		esac
+		printf '%s' "$v"
+		return
+	done
+}
+
+number() {
+	local prompt=$1 unit=$2 min=$3 max=$4 cur=$5 v s at=0 i=0
+	shift 5
+	for s in "$@"; do [ "${s%%:*}" = "$cur" ] && at=$i; i=$((i + 1)); done
+	v=$(for s in "$@"; do
+		v=${s%%:*}
+		case $v in default | 0) v= ;; *) v=$(dim "$v$unit") ;; esac
+		echo "$(row "${s#*:}" "$v")$(marked "${s%%:*}" "$cur")"
+	done | columns | menu_ask "$prompt, or type $min to $max" "$at") || return 1
+	if [[ $v =~ ^[0-9]+$ ]]; then
+		v=$((v + 1))
+		v=${!v}
+		printf '%s' "${v%%:*}"
+		return
+	fi
+	v=${v#=}
+	v=${v%"$unit"}
+	v=${v%"${unit# }"}
+	[[ $v =~ ^[0-9]{1,4}$ ]] || { printf '%s' "$cur"; return; }
+	v=$((10#$v))
+	[ "$v" -lt "$min" ] && v=$min
+	[ "$v" -gt "$max" ] && v=$max
+	printf '%s' "$v"
+}
+
+POPULAR=(
+	"FiraCode Nerd Font|ttf-firacode-nerd" "Hack Nerd Font|ttf-hack-nerd" "CaskaydiaCove Nerd Font|ttf-cascadia-code-nerd"
+	"Iosevka Nerd Font|ttf-iosevka-nerd" "MesloLGS Nerd Font|ttf-meslo-nerd" "SauceCodePro Nerd Font|ttf-sourcecodepro-nerd"
+	"BlexMono Nerd Font|ttf-ibmplex-mono-nerd" "RobotoMono Nerd Font|ttf-roboto-mono-nerd" "UbuntuMono Nerd Font|ttf-ubuntu-mono-nerd"
+	"GeistMono Nerd Font|otf-geist-mono-nerd" "CommitMono Nerd Font|otf-commit-mono-nerd" "SpaceMono Nerd Font|ttf-space-mono-nerd"
+	"VictorMono Nerd Font|ttf-victor-mono-nerd" "Mononoki Nerd Font|ttf-mononoki-nerd" "Terminess Nerd Font|ttf-terminus-nerd"
+	"Inter|inter-font" "Roboto|ttf-roboto" "Open Sans|ttf-opensans" "Cantarell|cantarell-fonts"
+)
+
+font_title() {
+	case ${1% Nerd Font*} in
+	default) echo Default ;;
+	CaskaydiaCove) echo "Cascadia Code" ;;
+	SauceCodePro) echo "Source Code Pro" ;;
+	BlexMono) echo "IBM Plex Mono" ;;
+	Terminess) echo Terminus ;;
+	MesloLGS) echo Meslo ;;
+	DejaVuSansM) echo "DejaVu Sans Mono" ;;
+	JetBrainsMono) echo "JetBrains Mono" ;;
+	FiraCode) echo "Fira Code" ;;
+	GeistMono) echo "Geist Mono" ;;
+	CommitMono) echo "Commit Mono" ;;
+	*Mono) echo "${1% Nerd Font*}" | sed 's/\([a-z]\)Mono$/\1 Mono/' ;;
+	*) echo "${1% Nerd Font*}" ;;
+	esac
+}
+
+fonts() {
+	local name title last=
+	fc-list ":lang=en:scalable=true" family spacing fontformat | awk -v place="$1" '
+		!/:fontformat=(TrueType|CFF)/ { next }
+		{
+			mono = /:spacing=(90|100)/
+			sub(/:(spacing|fontformat)=.*/, "")
+			split($0, names, ",")
+			name = names[1]
+			if (name ~ /[^A-Za-z0-9 ._+]/ || name ~ /Emoji|Symbol|Math|Dingbats|D050000L|Icons|NL Nerd Font/) next
+			if (name ~ /^Noto / && name !~ /^Noto (Sans|Serif)( Mono| Display)?$/ && name !~ /Nerd Font/) next
+			if (name ~ / Nerd Font/) {
+				end = place == "bar" ? " Propo" : " Mono"
+				if (name !~ ("Nerd Font" end "$")) next
+				mono = 1
+			} else if (name ~ / (Mono|Code)$/) mono = 1
+			if ((place == "terminal" || place == "all") && !mono) next
+			if (!seen[name]++) print name
+		}' | while read -r name; do
+			printf '%s\t%s\n' "$(font_title "$name")" "$name"
+		done | sort -f -t $'\t' -k1,1 -k2,2r | while IFS=$'\t' read -r title name; do
+			[ "$title" = "$last" ] || echo "$name"
+			last=$title
+		done
+}
+
+variant() {
+	case $1,$2 in
+	*" Nerd Font"*,bar) echo "${1% Nerd Font*} Nerd Font Propo" ;;
+	*" Nerd Font"*) echo "${1% Nerd Font*} Nerd Font Mono" ;;
+	*) echo "$1" ;;
+	esac
+}
+
+set_font() {
+	case $1 in
+	all)
+		font_bar=$(variant "$2" bar)
+		font_terminal=$(variant "$2" terminal)
+		font_programs=$(variant "$2" programs) ;;
+	bar) font_bar=$(variant "$2" bar) ;;
+	terminal) font_terminal=$(variant "$2" terminal) ;;
+	programs) font_programs=$(variant "$2" programs) ;;
+	esac
+}
+
+more_fonts() {
+	local place=$1 f i list=() v
+	for f in "${POPULAR[@]}"; do
+		if [ "$place" = all ] || [ "$place" = terminal ]; then [[ $f == *" Nerd Font|"* ]] || continue; fi
+		[ -n "$(fc-list "$(variant "${f%|*}" "$place")" family)" ] || list+=("$f")
+	done
+	if [ ${#list[@]} -eq 0 ]; then
+		echo "They're all installed" | menu_ask "Get more fonts" 0 >/dev/null
+		return 1
+	fi
+	i=$(for f in "${list[@]}"; do
+		v=$(font_title "${f%|*}")
+		in_font "Navi Preview $v" "$v"
+	done | menu_ask "Get more fonts" 0) || return 1
+	[[ $i =~ ^[0-9]+$ ]] || return 1
+	menu_hide
+	v=${list[i]}
+	"${TERMINAL:-st}" -e "$0" --install "$place" "${v#*|}" "${v%|*}"
+	exit
+}
+
+install_font() {
+	local place=$1 package=$2 name=$3
+	echo "Installing $package"
+	if sudo pacman -S --needed "$package" && fc-cache && has_font "$(variant "$name" "$place")"; then
+		set_font "$place" "$name"
+		save
+		apply_bar
+		menus
+		pgrep -x dunst >/dev/null && dunstctl reload >/dev/null 2>&1
+		refresh_terminals
+		notify-send "Fonts" "$(font_title "$name") is installed and in use."
+	else
+		echo
+		read -rsn1 -p "It didn't install. Press any key to close."
+	fi
+}
+
+in_font() { printf "<span font_family='%s'>%s</span>\n" "${1/#default/JetBrainsMono Nerd Font Propo}" "$2"; }
+
+same_font() {
+	local f
+	for f in "$font_terminal" "$font_programs"; do
+		[ "${f% Nerd Font*}" = "${font_bar% Nerd Font*}" ] || { echo Mixed; return; }
+	done
+	font_title "$font_bar"
+}
+
+pick_font() {
+	local place=$1 prompt=$2 cur=$3 list i at=1 f
+	while :; do
+		mapfile -t list < <(
+			echo more
+			echo default
+			if [ "$cur" != default ] && has_font "$cur"; then echo "$cur"; fi
+			fonts "$place" | grep -vxF "$cur"
+		)
+		for i in "${!list[@]}"; do [ "${list[i]}" = "$cur" ] && at=$i; done
+		i=$({
+			echo "Get more fonts"
+			for f in "${list[@]:1}"; do
+				echo "$(in_font "$f" "$(font_title "$f")")$(marked "$f" "$cur")"
+			done
+		} | menu_ask "$prompt" "$at") || return 1
+		[[ $i =~ ^[0-9]+$ ]] || continue
+		if [ "$i" -eq 0 ]; then more_fonts "$place"; continue; fi
+		set_font "$place" "${list[i]}"
+		return
+	done
+}
+
+TEXT=(70:"Very small" 85:Small 100:Normal 115:Big 130:"Very big" 160:Huge)
+
+fonts_menu() {
+	local at=0 v
+	while :; do
+		at=$({
+			row "All fonts" "$(same_font)"
+			row "Bar and menus" "$(in_font "$font_bar" "$(font_title "$font_bar")")"
+			row "Terminal" "$(in_font "${font_terminal/#default/DejaVuSansM Nerd Font Mono}" "$(font_title "$font_terminal")")"
+			row "Programs" "$(in_font "${font_programs/#default/Sans}" "$(font_title "$font_programs")")"
+			row "Bar text size" "$bar_text%"
+			row "Menu text size" "$text_menus%"
+			row "Terminal text size" "$text_terminal%"
+			row "Program text size" "$text_programs%"
+		} | columns | menu_ask "Fonts" "$at") || return
+		case $at in
+		0) pick_font all "All fonts" "$([ "$(same_font)" = Mixed ] || variant "$font_terminal" all)" || continue ;;
+		1) pick_font bar "Bar and menus" "$font_bar" || continue ;;
+		2) pick_font terminal "Terminal" "$font_terminal" || continue ;;
+		3) pick_font programs "Programs" "$font_programs" || continue ;;
+		4)
+			v=$(number "Bar text size" % 50 300 "$bar_text" "${TEXT[@]}") || continue
+			bar_text=$v
+			save
+			apply_bar
+			continue ;;
+		5) v=$(number "Menu text size" % 50 200 "$text_menus" "${TEXT[@]}") || continue; text_menus=$v ;;
+		6) v=$(number "Terminal text size" % 50 300 "$text_terminal" "${TEXT[@]}") || continue; text_terminal=$v ;;
+		7) v=$(number "Program text size" % 50 200 "$text_programs" "${TEXT[@]}") || continue; text_programs=$v ;;
+		*) at=0; continue ;;
+		esac
+		save
+		case $at in 0 | 1 | 5) menu_hide ;; esac
+		apply_fonts
+		menus
+		pgrep -x dunst >/dev/null && dunstctl reload >/dev/null 2>&1
+		refresh_terminals
+	done
+}
+
+SPACES=(default:Default 0:None 3:Tiny 6:Small 10:Medium 16:Big 24:"Very big" 40:Huge)
+
+windows_menu() {
+	local at=0 v
+	while :; do
+		at=$({
+			row "Gaps" "$(amount "$gaps" " px")"
+			row "Terminal padding" "$(amount "$padding" " px")"
+			row "Rounded corners" "$(amount "$corners" " px")"
+			row "Border style" "$(label "$outline")"
+			if [ "$outline" = faded ]; then row "Border size" "$(dim "Not used with Faded")"; else row "Border size" "$(amount "$border" " px")"; fi
+			if [ "$outline" != solid ]; then
+				row "Glow size" "$glow_size px"
+				row "Glow strength" "$glow_strength%"
+				row "Glow color" "$(label "$glow_color")"
+			fi
+		} | columns | menu_ask "Windows" "$at") || return
+		case $at in
+		0) v=$(number "Gaps" " px" 0 100 "$gaps" "${SPACES[@]}") && gaps=$v ;;
+		1) v=$(number "Terminal padding" " px" 0 200 "$padding" "${SPACES[@]}") && padding=$v ;;
+		2)
+			v=$(number "Rounded corners" " px" 0 30 "$corners" 0:None 6:Small 12:Medium 20:Big 30:"Very big") || continue
+			[ "$v" = "$corners" ] && continue
+			corners=$v
+			save
+			menu_hide
+			apply
+			continue ;;
+		3)
+			v=$(pick "$outline" "Border style" "solid|A line around the window" "faded|A soft glow instead of a line" "solid-and-faded|A line with a glow around it") || continue
+			[ "$v" = "$outline" ] && continue
+			outline=$v
+			save
+			menu_hide
+			apply_bar
+			apply
+			[ "$outline" = solid ] || [ "$gaps" != 0 ] || notify-send "Appearance" "The glow shows in the gaps between windows, and yours are set to None."
+			continue ;;
+		4)
+			v=$(number "Border size" " px" 0 50 "$border" default:Default 0:None 1:Thin 2:Medium 4:Big 6:"Very big" 10:Huge) || continue
+			[ "$v" = "$border" ] && continue
+			border=$v
+			save
+			menu_hide
+			menus
+			pgrep -x dunst >/dev/null && dunstctl reload >/dev/null 2>&1 ;;
+		[567])
+			case $at in
+			5) v=$(number "Glow size" " px" 4 60 "$glow_size" 10:Small 24:Medium 40:Big 60:"Very big") && glow_size=$v ;;
+			6) v=$(number "Glow strength" "%" 10 100 "$glow_strength" 25:Faint 50:Soft 75:Medium 100:Strong) && glow_strength=$v ;;
+			7) v=$(pick "$glow_color" "Glow color" "accent|Matches your theme" white "black|A plain dark shadow") && glow_color=$v ;;
+			esac
+			[ -n "$v" ] || continue
+			save
+			apply
+			continue ;;
+		*) at=0 v= ;;
+		esac
+		[ -n "$v" ] || continue
+		save
+		apply_bar
+		refresh_terminals
+	done
+}
+
+animations_menu() {
+	local at=0 v
+	while :; do
+		at=$({
+			row "Opening windows" "$(label "$open")"
+			row "Closing windows" "$(label "$close")"
+			row "Moving windows" "$(label "$move")"
+			row "Switching tags" "$(label "$tags")"
+			row "Tag highlight" "$(label "$highlight")"
+			row "Menus" "$(label "$rofi")"
+			row "Notifications" "$(label "$notes")"
+			row "Alerts" "$(label "$alert")"
+			row "Duration" "$speed ms"
+			row "Easing" "$(label "$feel")"
+			row "Bounce strength" "$(label "$bounce")"
+		} | columns | menu_ask "Animations" "$at") || return
+		case $at in
+		0) v=$(pick_style "$open" "Opening windows" in) && open=$v ;;
+		1) v=$(pick_style "$close" "Closing windows" out) && close=$v ;;
+		2) v=$(pick "$move" "Moving windows" off "glide|Glides to its new place and size" "slide|Glides to its new place only" "fade|Fades in at its new place" "grow|Grows at its new place" "bounce|Glides over with a little bounce") && move=$v ;;
+		3) v=$(pick "$tags" "Switching tags" off "slide-sideways|Slides left or right" "slide-up-and-down|Slides up or down" "slide-and-fade|Slides a little while it fades" "fade|Fades in" "grow|Grows while it fades in" "bounce|Slides in with a little bounce") && tags=$v ;;
+		4) v=$(pick "$highlight" "Tag highlight" "instant|Jumps to the new tag" "slide|Slides over to the new tag" "fade|Fades out of one tag and into the other" "stretch|Stretches to the new tag, then catches up" "bounce|Slides over with a little bounce") || continue
+			highlight=$v
+			save
+			apply_highlight
+			continue ;;
+		5) v=$(pick_style "$rofi" "Menus" in same) && rofi=$v ;;
+		6) v=$(pick_style "$notes" "Notifications" in same) && notes=$v ;;
+		7) v=$(pick "$alert" "When a program wants attention" off "tag|Its tag bounces on the bar" "window|Its window bounces" "both|The tag and the window bounce") && alert=$v ;;
+		8) v=$(number "Duration" " ms" 50 2000 "$speed" 100:"Very fast" 150:Fast 300:Normal 450:Slow 700:"Very slow") && speed=$v ;;
+		9) v=$(pick "$feel" "Easing" "smooth|Starts and stops softly" "snappy|Starts fast, stops softly" "gentle|Starts and stops even softer" "even|Same speed the whole way" "bouncy|Goes a little too far, then settles") && feel=$v ;;
+		10) v=$(pick "$bounce" "Bounce strength" light medium strong) && bounce=$v ;;
+		*) at=0 v= ;;
+		esac
+		[ -n "$v" ] || continue
+		save
+		apply_highlight
+		apply
+	done
+}
+
+ITEM_NAMES=([0]="Window title" [11]=Music [23]=Torrents [18]=CPU [24]=Memory [25]=Disk [21]="Do not disturb" [17]="Navi updates" [19]="System updates" [12]=Mail [20]=Bluetooth [4]=Network [10]=Volume [3]=Battery [1]=Clock [15]=Help [16]=Power)
+
+show_alone() {
+	local i
+	bar_tagplace=hidden bar_layout=off bar_space=short bar_left='' bar_middle=$1 bar_hidden=
+	for i in "${ITEMS[@]}"; do [ "${i%:*}" = "$1" ] || bar_hidden="${bar_hidden:+$bar_hidden }${i%:*}"; done
+}
+
+modules_menu() {
+	local at=0 i name v
+	while :; do
+		at=$({
+			row "Tags" "$(label "$bar_tagplace")"
+			row "Layout icon" "$(label "$bar_layout")"
+			for i in "${ITEMS[@]}"; do
+				row "${ITEM_NAMES[${i#*:}]}" "$(label "$(item_place "${i%:*}")")"
+			done
+			echo "Put everything back"
+		} | columns | menu_ask "Modules" "$at") || return
+		[[ $at =~ ^[0-9]+$ ]] || { at=0; continue; }
+		case $at in
+		0) v=$(pick "$bar_tagplace" "Tags" left middle right hidden) || continue; bar_tagplace=$v ;;
+		1) v=$(pick "$bar_layout" "Layout icon" "on|Next to the tags" off) || continue; bar_layout=$v ;;
+		$((${#ITEMS[@]} + 2)))
+			bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk'
+			[ "$bar_space" = short ] && bar_space=filled ;;
+		*)
+			name=${ITEMS[at - 2]%:*}
+			v=$(pick "$(item_place "$name")" "${ITEM_NAMES[${ITEMS[at - 2]#*:}]}" left middle right hidden "alone|Hides everything else on the bar") || continue
+			if [ "$v" = alone ]; then show_alone "$name"; else place_item "$name" "$v"; fi ;;
+		esac
+		save
+		apply_bar
+	done
+}
+
+bar_menu() {
+	local at=0 v
+	while :; do
+		at=$({
+			row "Tag labels" "$(label "$(shown_tags)")"
+			row "Tag style" "$(label "$bar_selected")"
+			row "Modules" "$(dim "Clock, music, volume and the rest")"
+			row "Module labels" "$(label "$bar_numbers")"
+			row "Module style" "$(label "$bar_right")"
+			row "Clock" "$(label "$bar_clock")"
+			row "Background" "$(label "$bar_space")"
+			row "Height" "$bar_height%"
+			row "Floating margin" "$(amount "$bar_gap" " px")"
+			row "Open programs by tag" "$(label "$bar_sort")"
+		} | columns | menu_ask "Bar" "$at") || return
+		case $at in
+		0) v=$(pick "$(shown_tags)" "Tag labels" "numbers|1 2 3" "icons|A picture for each tag" "number-and-icon|Both together" "roman-numerals|I II III" "dots|A dot for each tag" "filled-and-hollow-dots|Filled when a tag has windows" "stretched-dot|The selected dot is longer") && set_tags "$v" ;;
+		1) v=$(pick "$bar_selected" "Tag style" block rounded arrows outline line-under line-on-top color-only) && bar_selected=$v ;;
+		2) modules_menu; continue ;;
+		3) v=$(pick "$bar_numbers" "Module labels" "on|Volume and battery level, network name" "off|Icons only") && bar_numbers=$v ;;
+		4) v=$(pick "$bar_right" "Module style" "default|Navi's own look" "dots|A dot between modules" "lines|A line between modules" "spaces|Only space between modules" "colored-boxes|Boxes in your theme's colors" "arrows|Arrow shapes in your theme's colors") && bar_right=$v ;;
+		5) v=$(pick "$bar_clock" "Clock" time date-and-time) && bar_clock=$v ;;
+		6) v=$(pick "$bar_space" "Background" "filled|One bar from end to end" "gone|Empty parts disappear" "short|Everything together in the center") && bar_space=$v ;;
+		7) v=$(number "Height" % 50 400 "$bar_height" 70:"Very small" 85:Small 100:Normal 125:Big 150:"Very big" 200:Huge) && bar_height=$v ;;
+		8) v=$(number "Floating margin" " px" 0 100 "$bar_gap" "${SPACES[@]}") && bar_gap=$v ;;
+		9) v=$(pick "$bar_sort" "Open programs by tag" "with-icons|Only when your tags show icons" "always|With any tag labels" "never|Programs open on the tag you're on") && bar_sort=$v ;;
+		*) at=0 v= ;;
+		esac
+		[ -n "$v" ] || continue
+		save
+		apply_bar
+	done
+}
+
+reset_menu() {
+	local v
+	v=$(printf '%s\n' "No, keep my settings" "Yes, reset everything" | menu_ask "Reset everything?" 0) || return
+	[ "$v" = 1 ] || return
+	[ "$corners$border$outline$font_bar$text_menus" = 0defaultsoliddefault100 ] || menu_hide
+	defaults
+	set_tags numbers
+	save
+	apply_bar
+	apply
+}
+
+menu() {
+	local at=0
+	# shellcheck source=/dev/null
+	. "$HOME/.local/bin/navi-menu"
+	menu_open
+	while :; do
+		at=$({
+			row "Bar" "$(dim "Tags, modules, clock and height")"
+			row "Windows" "$(dim "Gaps, padding, corners, borders and glow")"
+			row "Animations" "$(dim "Opening, closing, moving and switching tags")"
+			row "Fonts" "$(dim "Fonts and text sizes")"
+			row "Reset" "$(dim "Back to Navi's defaults")"
+		} | columns | menu_ask "Appearance" "$at") || exit 0
+		case $at in
+		0) bar_menu ;;
+		1) windows_menu ;;
+		2) animations_menu ;;
+		3) fonts_menu ;;
+		4) reset_menu ;;
+		*) at=0 ;;
+		esac
+	done
+}
+
+case ${1:-} in
+--login)
+	menus
+	idle && exit 0
+	write || exit 1
+	printf 'st.corners: %s\ndwm.animated: %s\n' "$corners" "$(animated)" | xrdb -merge
+	printf '%s %s\n' --config "$OUT" ;;
+--menus)
+	menus
+	[ "$outline" = solid ] || [ ! -f "$OUT" ] || write ;;
+--bar) apply_bar ;;
+--settings) program_font ;;
+--install) [ $# -eq 4 ] || exit 1; install_font "$2" "$3" "$4" ;;
+"") menu ;;
+*) printf 'Usage: navi-appearance\n' >&2; exit 1 ;;
+esac

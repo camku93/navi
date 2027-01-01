@@ -76,7 +76,7 @@ If you want floating windows, Super+left drag with your mouse moves a window, di
 - Super+Shift+t – Centered master
 - Super+d – Dwindle (each new window takes half of the last one, so windows shrink gradually instead of becoming thin strips)
 - Super+Shift+d – Spiral (the same halving, curling inward around the screen)
-- Super+f – Floating
+- Super+r – Floating
 - Super+Shift+m – Monocle (one window at a time; the layout symbol shows how many are on the tag)
 - Super+space – Back to the previous layout
 - Super+b – Hide or show the bar
@@ -109,7 +109,7 @@ Super+Alt+b switches the tags between numbers and icons (see [The status bar](#t
 - Super+Shift+Return – A floating terminal you can show and hide
 - Super+p – Run menu
 - Super+w – LibreWolf
-- Super+r – lf, the file manager
+- Super+f – lf, the file manager
 - Super+c – Vim
 - Super+Shift+c – Your personal wiki (vimwiki)
 - Super+e – Mail (neomutt)
@@ -129,6 +129,7 @@ Super+Alt+b switches the tags between numbers and icons (see [The status bar](#t
 - Super+Shift+F1 – The keybind guide
 - Super+F2 – Menu of config files to edit
 - Super+F3 – Search your files
+- Super+Shift+F4 – Appearance
 - Super+F5 / Super+Shift+F5 – Mount or unmount a USB drive, disc or phone
 - Super+Shift+F6 – Night light on or off
 - Super+F7 – Default programs

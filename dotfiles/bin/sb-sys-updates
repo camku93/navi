@@ -15,5 +15,5 @@ case $BLOCK_BUTTON in
 esac
 
 count=$(navi-update-check --count)
-[ "${count:-0}" -gt 0 ] && bar_button "$icon_packages"
+[ "${count:-0}" -gt 0 ] && bar_button "$icon_packages" "$(bar_number "$count")"
 exit 0

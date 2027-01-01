@@ -30,4 +30,15 @@ else
 	icon=$(printf '\U000f05aa')
 fi
 
-bar_button "$icon"
+name=
+if [ "$BAR_NUMBERS" = on ]; then
+	if [ "$eth_state" = "up" ]; then
+		name=Wired
+	elif [ "$wifi_state" = "up" ]; then
+		name=$(nmcli -e no -t -f TYPE,NAME connection show --active 2>/dev/null | sed -n 's/^802-11-wireless://p' | head -n 1)
+		name=${name//[\^[:cntrl:]]/}
+		[ ${#name} -gt 16 ] && name="${name:0:15}…"
+	fi
+fi
+
+bar_button "$icon" "$name"

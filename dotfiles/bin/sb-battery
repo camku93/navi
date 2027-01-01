@@ -116,4 +116,4 @@ else
 	esac
 fi
 
-bar_button "$icon"
+bar_button "$icon" "$(bar_number "$pct%")"

@@ -10,6 +10,8 @@
 
 #define UTF_INVALID 0xFFFD
 
+static unsigned int ellipsis_width, invalid_width;
+
 static int
 utf8decode(const char *s_in, long *u, int *err)
 {
@@ -150,6 +152,7 @@ drw_fontset_create(Drw* drw, const char *fonts[], size_t fontcount)
 
 	if (!drw || !fonts)
 		return NULL;
+	ellipsis_width = invalid_width = 0;
 
 	for (i = 1; i <= fontcount; i++) {
 		if ((cur = xfont_create(drw, fonts[fontcount - i], NULL))) {
@@ -261,7 +264,7 @@ drw_text(Drw *drw, int x, int y, unsigned int w, unsigned int h, unsigned int lp
 	XftResult result;
 	int charexists = 0, overflow = 0;
 	/* keep track of a couple codepoints for which we have no match. */
-	static unsigned int nomatches[128], ellipsis_width, invalid_width;
+	static unsigned int nomatches[128];
 	static const char invalid[] = "�";
 
 	if (!drw || (render && (!drw->scheme || !w)) || !text || !drw->fonts)
@@ -270,8 +273,10 @@ drw_text(Drw *drw, int x, int y, unsigned int w, unsigned int h, unsigned int lp
 	if (!render) {
 		w = invert ? invert : ~invert;
 	} else {
-		XSetForeground(drw->dpy, drw->gc, drw->scheme[invert ? ColFg : ColBg].pixel);
-		XFillRectangle(drw->dpy, drw->drawable, drw->gc, x, y, w, h);
+		if (!drw->overlay) {
+			XSetForeground(drw->dpy, drw->gc, drw->scheme[invert ? ColFg : ColBg].pixel);
+			XFillRectangle(drw->dpy, drw->drawable, drw->gc, x, y, w, h);
+		}
 		if (w < lpad)
 			return x + w;
 		d = XftDrawCreate(drw->dpy, drw->drawable, drw->visual, drw->cmap);
@@ -402,6 +407,83 @@ no_match:
 		XftDrawDestroy(d);
 
 	return x + (render ? w : 0);
+}
+
+static int
+inpill(int x, int y, int x0, int y0, int w, int h)
+{
+	int r = (w < h ? w : h) / 2, dx = 0, dy = 0;
+
+	x -= x0;
+	y -= y0;
+	if (x < 0 || y < 0 || x >= w || y >= h)
+		return 0;
+	if (x < r)
+		dx = r - x;
+	else if (x >= w - r)
+		dx = x - (w - r) + 1;
+	if (y < r)
+		dy = r - y;
+	else if (y >= h - r)
+		dy = y - (h - r) + 1;
+	return dx * dx + dy * dy <= r * r;
+}
+
+static int
+inarrow(int x, int y, int w, int h)
+{
+	return abs(2 * y + 1 - h) * w <= (2 * x + 1) * h / 2;
+}
+
+static void
+drawmask(Drw *drw, int x, int y, unsigned int w, unsigned int h, unsigned int line, int arrow, Clr *clr)
+{
+	enum { N = 8 };
+	XImage *img;
+	Pixmap mask;
+	GC gc;
+	Picture src, dst, alpha;
+	unsigned int i, j, n, sx, sy, t = line * N;
+	char *data;
+
+	if (!drw || !w || !h)
+		return;
+	data = ecalloc(h, w);
+	for (j = 0; j < h; j++)
+		for (i = 0; i < w; i++) {
+			for (n = sy = 0; sy < N; sy++)
+				for (sx = 0; sx < N; sx++)
+					n += arrow ? inarrow(arrow == 2 ? w * N - 1 - i * N - sx : i * N + sx, j * N + sy, w * N, h * N)
+						: inpill(i * N + sx, j * N + sy, 0, 0, w * N, h * N)
+						&& !(line && inpill(i * N + sx, j * N + sy, t, t, w * N - 2 * t, h * N - 2 * t));
+			data[j * w + i] = n * 255 / (N * N);
+		}
+	mask = XCreatePixmap(drw->dpy, drw->drawable, w, h, 8);
+	gc = XCreateGC(drw->dpy, mask, 0, NULL);
+	img = XCreateImage(drw->dpy, drw->visual, 8, ZPixmap, 0, data, w, h, 8, w);
+	XPutImage(drw->dpy, mask, gc, img, 0, 0, 0, 0, w, h);
+	src = XRenderCreateSolidFill(drw->dpy, &clr->color);
+	dst = XRenderCreatePicture(drw->dpy, drw->drawable, XRenderFindVisualFormat(drw->dpy, drw->visual), 0, NULL);
+	alpha = XRenderCreatePicture(drw->dpy, mask, XRenderFindStandardFormat(drw->dpy, PictStandardA8), 0, NULL);
+	XRenderComposite(drw->dpy, PictOpOver, src, alpha, dst, 0, 0, 0, 0, x, y, w, h);
+	XRenderFreePicture(drw->dpy, src);
+	XRenderFreePicture(drw->dpy, dst);
+	XRenderFreePicture(drw->dpy, alpha);
+	XDestroyImage(img);
+	XFreeGC(drw->dpy, gc);
+	XFreePixmap(drw->dpy, mask);
+}
+
+void
+drw_round(Drw *drw, int x, int y, unsigned int w, unsigned int h, unsigned int line, Clr *clr)
+{
+	drawmask(drw, x, y, w, h, line, 0, clr);
+}
+
+void
+drw_arrow(Drw *drw, int x, int y, unsigned int w, unsigned int h, int right, Clr *clr)
+{
+	drawmask(drw, x, y, w, h, 0, right ? 2 : 1, clr);
 }
 
 void

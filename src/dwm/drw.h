@@ -27,6 +27,7 @@ typedef struct {
 	GC gc;
 	Clr *scheme;
 	Fnt *fonts;
+	int overlay;
 } Drw;
 
 /* Drawable abstraction */
@@ -58,6 +59,9 @@ void drw_setscheme(Drw *drw, Clr *scm);
 /* Drawing functions */
 void drw_rect(Drw *drw, int x, int y, unsigned int w, unsigned int h, int filled, int invert);
 int drw_text(Drw *drw, int x, int y, unsigned int w, unsigned int h, unsigned int lpad, const char *text, int invert);
+
+void drw_round(Drw *drw, int x, int y, unsigned int w, unsigned int h, unsigned int line, Clr *clr);
+void drw_arrow(Drw *drw, int x, int y, unsigned int w, unsigned int h, int right, Clr *clr);
 
 /* Map functions */
 void drw_map(Drw *drw, Window win, int x, int y, unsigned int w, unsigned int h);

@@ -9,7 +9,6 @@ IFS=: read -ra data <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 for d in "${data[@]}" "$HOME/.local/share/flatpak/exports/share" /var/lib/flatpak/exports/share; do
 	[[ " ${DIRS[*]} " == *" ${d%/}/applications "* ]] || DIRS+=("${d%/}/applications")
 done
-MENU="$HOME/.config/rofi/menu.rasi"
 
 CATEGORIES=("Web browser" "File manager" Videos Music Images PDFs Ebooks DjVu Comics "Text files"
 	Documents Spreadsheets Presentations Torrents Email)
@@ -179,36 +178,36 @@ top_menu() {
 	return 0
 }
 
-menu() {
-	local cat line id name cur pick ids=() labels=() i n row=0
-	cat=$(top_menu | rofi -dmenu -i -no-custom -p "Default for" -theme "$MENU") || exit 0
-	[ -n "$cat" ] || exit 0
-	if [ "$(members "$cat")" != "$cat" ]; then
-		cat=$(available "$cat" | rofi -dmenu -i -no-custom -p "$cat" -theme "$MENU") || exit 0
-		[ -n "$cat" ] || exit 0
-	fi
+choose() {
+	local prompt=$1 row=$2 rows pick
+	mapfile -t rows
+	while :; do
+		pick=$(printf '%s\n' "${rows[@]}" | menu_ask "$prompt" "$row") || return 1
+		[[ $pick == =* ]] || break
+	done
+	echo "$pick"
+}
+
+pick_program() {
+	local cat=$1 cur id name pick line n i row=0 ids=() labels=()
 	cur=$(current "$cat")
 
 	while IFS=$'\t' read -r id name; do
 		ids+=("$id")
 		labels+=("$name")
 	done < <(programs "$cat" "$cur")
+	for i in "${!ids[@]}"; do [ "${ids[$i]}" = "$cur" ] && row=$i; done
 
-	{
+	pick=$({
 		for i in "${!ids[@]}"; do
 			n=0
 			for name in "${labels[@]}"; do [ "$name" = "${labels[$i]}" ] && n=$((n + 1)); done
 			label "${ids[$i]}" "${labels[$i]}" "$cur" "$n"
-			[ "${ids[$i]}" = "$cur" ] && row=$i
 			printf '\n'
 		done
 		printf "Navi's default\n"
-	} > "${TMPDIR:-/tmp}/navi-defaults.$$"
-
-	pick=$(rofi -dmenu -i -no-custom -markup-rows -format i -p "$cat" -theme "$MENU" \
-		-selected-row "$row" < "${TMPDIR:-/tmp}/navi-defaults.$$")
-	rm -f "${TMPDIR:-/tmp}/navi-defaults.$$"
-	[ -n "$pick" ] || exit 0
+	} | choose "$cat" "$row") || return 1
+	menu_close
 
 	if [ "$pick" -ge "${#ids[@]}" ]; then
 		reset_default "$cat"
@@ -219,6 +218,27 @@ menu() {
 	fi
 	command -v notify-send >/dev/null && notify-send "Default programs" "$line" 2>/dev/null
 	old_list_warning
+}
+
+menu() {
+	local items parts item pick row=0 part
+	. "$HOME/.local/bin/navi-menu"
+	menu_open
+	mapfile -t items < <(top_menu)
+	while pick=$(printf '%s\n' "${items[@]}" | choose "Default for" "$row"); do
+		row=$pick
+		item=${items[$row]}
+		if [ "$(members "$item")" = "$item" ]; then
+			pick_program "$item" && exit
+			continue
+		fi
+		mapfile -t parts < <(available "$item")
+		part=0
+		while pick=$(printf '%s\n' "${parts[@]}" | choose "$item" "$part"); do
+			part=$pick
+			pick_program "${parts[$part]}" && exit
+		done
+	done
 }
 
 case ${1:-} in

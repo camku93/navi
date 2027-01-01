@@ -97,6 +97,10 @@ while IFS= read -r -d '' f; do
 done < <(find "$REPO/dotfiles" "$REPO/docs" "$REPO/wallpapers" "$REPO/themes" -type f -print0)
 lfd="$HOME/.local/share/applications/lf.desktop"
 grep -qs '^NotShowIn=navi;' "$lfd" && stash "$lfd"
+stash "$HOME/.config/picom/navi-picom.conf"
+stash "$HOME/.config/dunst/dunstrc.d/navi-corners.conf"
+stash "$HOME/.config/dunst/dunstrc.d/navi-fonts.conf"
+rmdir "$HOME/.config/picom" 2>/dev/null
 
 step "Removing dwm, st, dwmblocks and slock"
 for d in dwm dwmblocks st slock; do

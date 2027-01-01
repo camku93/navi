@@ -18,8 +18,15 @@ if [ -e "${XDG_RUNTIME_DIR:-/tmp}/navi-record/camera" ]; then
 	exit 1
 fi
 
-if [ "$1" = tile ]; then
-	mpv "av://v4l2:$cam" --profile=low-latency --title=webcam-tiled &
-else
-	mpv "av://v4l2:$cam" --profile=low-latency --title=webcam-preview --ontop --no-border --geometry=320x240-20-20 &
-fi
+cams=$cam
+case "$*" in *all*) cams=$(navi-devices --webcams | cut -f1) ;; esac
+
+n=0
+for cam in $cams; do
+	if [ "$1" = tile ]; then
+		mpv "av://v4l2:$cam" --profile=low-latency --title=webcam-tiled &
+	else
+		mpv "av://v4l2:$cam" --profile=low-latency --title=webcam-preview --ontop --no-border --geometry=320x240-20-$((20 + n * 260)) &
+	fi
+	n=$((n + 1))
+done

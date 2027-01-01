@@ -2166,6 +2166,24 @@ validcolor(const char *c)
 }
 
 static void
+loadpadding(XrmDatabase db)
+{
+	static int base = -1;
+	char *rtype;
+	XrmValue v;
+	int r = 0, pad;
+
+	if (base < 0)
+		base = borderpx;
+	pad = base;
+	if (XrmGetResource(db, "st.padding", "st.padding", &rtype, &v) && BETWEEN(*v.addr, '0', '9'))
+		pad = MIN(atoi(v.addr), 200);
+	if (XrmGetResource(db, "st.corners", "st.corners", &rtype, &v))
+		r = atoi(v.addr);
+	borderpx = r > 0 ? MAX(pad, r * 3 / 10 + 2) : pad;
+}
+
+static void
 reloadtheme(void)
 {
 	Atom type;
@@ -2195,10 +2213,19 @@ reloadtheme(void)
 			alpha = clamp(strtof(v.addr, NULL), 0.0, 1.0);
 			alphaUnfocus = clamp(alpha - alphaOffset, 0.0, 1.0);
 		}
+		loadpadding(db);
+		if (!opt_font && XrmGetResource(db, "st.font", "st.font", &rtype, &v) && strcmp(v.addr, usedfont)) {
+			xunloadfonts();
+			usedfont = font = xstrdup(v.addr);
+			xloadfonts(usedfont, 0);
+			xloadsparefonts();
+			xhints();
+		}
 		XrmDestroyDatabase(db);
 	}
 	XFree(p);
 	xloadcols();
+	cresize(0, 0);
 	redraw();
 }
 
@@ -2358,6 +2385,7 @@ config_init(void)
 	db = XrmGetStringDatabase(resm);
 	for (p = resources; p < resources + LEN(resources); p++)
 		resource_load(db, p->name, p->type, p->dst);
+	loadpadding(db);
 }
 
 void

@@ -4,18 +4,42 @@ dir="$HOME/Pictures/Screenshots"
 mkdir -p "$dir"
 file="$dir/$(date '+%y%m%d-%H%M-%S').png"
 
+which_monitor() {
+	list=$(navi-monitors)
+	count=$(printf '%s\n' "$list" | wc -l)
+	geom=
+	[ "$count" -gt 1 ] || return 0
+	all="All monitors"
+	[ "$count" -eq 2 ] && all="Both monitors"
+	pick=$({ printf '%s\n' "$list" | cut -f2; echo "$all"; } |
+		rofi -dmenu -i -no-custom -format i -l $((count + 1)) -p "Screenshot which" -theme ~/.config/rofi/menu.rasi) || return 1
+	geom=$(printf '%s\n' "$list" | sed -n "$((pick + 1))p" | cut -f3)
+	[ -z "$geom" ] || geom=$(echo "$geom" | awk '{ print $1 "x" $2 "+" $3 "+" $4 }')
+}
+
 case "$1" in
-	area) maim -s "$file" ;;
+	area) maim -u -s "$file" ;;
 	delay)
+		which_monitor || exit 0
 		notify-send -t 1500 "Screenshot in 5 seconds"
 		sleep 5
-		maim "$file" ;;
+		maim -u ${geom:+-g "$geom"} "$file" ;;
 	delay-area)
 		geom=$(slop -f "%g") || exit 0
 		notify-send -t 1500 "Screenshot in 5 seconds"
 		sleep 5
-		maim -g "$geom" "$file" ;;
-	*)    maim "$file" ;;
+		maim -u -g "$geom" "$file" ;;
+	*)
+		shot=$(mktemp --suffix=.png) || exit 1
+		trap 'rm -f "$shot"' EXIT
+		maim -u "$shot"
+		which_monitor || exit 0
+		if [ -n "$geom" ]; then
+			crop=$(echo "$geom" | tr 'x+' '::')
+			ffmpeg -loglevel error -i "$shot" -vf "crop=$crop" -frames:v 1 -update 1 "$file"
+		else
+			cat "$shot" > "$file"
+		fi ;;
 esac
 
 [ -f "$file" ] || exit 0

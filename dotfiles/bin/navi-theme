@@ -252,6 +252,7 @@ EOF
 	navi-selected-text: $seltext;
 }
 EOF
+	[ -x "$HOME/.local/bin/navi-appearance" ] && "$HOME/.local/bin/navi-appearance" --menus
 
 	cat > "$OUT/zathurarc" <<EOF
 set highlight-color "rgba($((0x${accent:1:2})),$((0x${accent:3:2})),$((0x${accent:5:2})),0.5)"

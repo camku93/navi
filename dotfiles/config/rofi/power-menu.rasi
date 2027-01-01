@@ -1,7 +1,6 @@
 @import "navi-theme.rasi"
 
 configuration {
-	font: "JetBrainsMono Nerd Font Propo 11";
 	hover-select: true;
 	me-select-entry: "";
 	me-accept-entry: "MousePrimary";
@@ -16,9 +15,9 @@ window {
 	anchor: center;
 	width: 29.9em;
 	background-color: @navi-bg;
-	border: 2px;
+	border: var(navi-border, 2px);
 	border-color: @navi-accent;
-	border-radius: 0px;
+	border-radius: var(navi-corners, 0px);
 	padding: 0.8em;
 }
 
@@ -39,7 +38,7 @@ listview {
 
 element {
 	padding: 0.7em;
-	border-radius: 0px;
+	border-radius: var(navi-corners-inner, 0px);
 	cursor: pointer;
 }
 

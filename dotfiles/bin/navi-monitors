@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+xrandr --listmonitors 2>/dev/null | awk 'NR > 1 {
+	split($3, g, /[\/x+]/)
+	print $NF, g[1], g[3], g[5], g[6]
+}' | sort -k4,4n -k5,5n | awk '
+	{ name[NR] = $1; geo[NR] = $2 " " $3 " " $4 " " $5; x[NR] = $4; y[NR] = $5 }
+	END {
+		row = col = 1
+		for (i = 2; i <= NR; i++) { if (y[i] != y[1]) row = 0; if (x[i] != x[1]) col = 0 }
+		for (i = 1; i <= NR; i++) {
+			if (NR == 2 && row) pos = (i == 1 ? "Left" : "Right")
+			else if (NR == 3 && row) pos = (i == 1 ? "Left" : i == 2 ? "Middle" : "Right")
+			else if (NR == 2 && col) pos = (y[1] < y[2]) == (i == 1) ? "Top" : "Bottom"
+			else pos = "Monitor " i
+			label = pos ~ /^Monitor/ ? pos : pos " monitor"
+			print name[i] "\t" label " (" name[i] ")\t" geo[i]
+		}
+	}'

@@ -1,0 +1,29 @@
+previews.ttc has only the letters Navi needs to show each font's name in its
+own style. They're cut from these fonts and renamed, each under its own license.
+
+SIL Open Font License 1.1 (https://openfontlicense.org)
+  Fira Code          https://github.com/tonsky/FiraCode
+  Cascadia Code      https://github.com/microsoft/cascadia-code
+  Iosevka            https://github.com/be5invis/Iosevka
+  Source Code Pro    https://github.com/adobe-fonts/source-code-pro
+  IBM Plex Mono      https://github.com/IBM/plex
+  Roboto Mono        https://github.com/googlefonts/RobotoMono
+  Geist Mono         https://github.com/vercel/geist-font
+  Commit Mono        https://github.com/eigilnikolajsen/commit-mono
+  Space Mono         https://github.com/googlefonts/spacemono
+  Victor Mono        https://github.com/rubjo/victor-mono
+  Mononoki           https://github.com/madmalik/mononoki
+  Terminus           https://files.ax86.net/terminus-ttf/
+  Inter              https://github.com/rsms/inter
+  Roboto             https://github.com/googlefonts/roboto-classic
+  Open Sans          https://github.com/googlefonts/opensans
+  Cantarell          https://gitlab.gnome.org/GNOME/cantarell-fonts
+
+Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+  Meslo              https://github.com/andreberg/Meslo-Font
+
+Ubuntu Font Licence 1.0 (https://ubuntu.com/legal/font-licence)
+  Ubuntu Mono        https://design.ubuntu.com/font
+
+MIT and Bitstream Vera licenses (https://github.com/source-foundry/Hack/blob/master/LICENSE.md)
+  Hack               https://github.com/source-foundry/Hack
