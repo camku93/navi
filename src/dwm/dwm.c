@@ -39,8 +39,10 @@
 #include <X11/keysym.h>
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
+#include <X11/Xcursor/Xcursor.h>
 #include <X11/extensions/shape.h>
 #include <X11/extensions/Xdamage.h>
+#include <X11/extensions/Xfixes.h>
 #include <X11/Xlib.h>
 #include <X11/XKBlib.h>
 #include <X11/Xproto.h>
@@ -372,6 +374,9 @@ static void stacktiled(Monitor *m);
 static int resourcenumber(XrmDatabase db, const char *name, int fallback, int min, int max);
 static int resourcechoice(XrmDatabase db, const char *name, const char **choices, int n);
 static void reloadcolors(void);
+static void reloadcursors(void);
+static void watchpointer(void);
+static int idlepointer(int left);
 static void updatestatus(void);
 static void updatetitle(Client *c);
 static int checkfullscreenatom(Client *c);
@@ -435,6 +440,9 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 static Atom wmatom[WMLast], netatom[NetLast];
 static int running = 1;
 static int xi2opcode = -1;
+static char cursorkey[160], cursortheme[64];
+static int cursorsize, hidecursor, hidden;
+static long long moved;
 static Cur *cursor[CurLast];
 static Clr **scheme;
 static Display *dpy;
@@ -1644,6 +1652,13 @@ genericevent(XEvent *e)
 		return;
 	if (c->evtype == XI_RawKeyPress)
 		menukey(c->data);
+	else if (c->evtype == XI_RawMotion || c->evtype == XI_RawButtonPress) {
+		moved = msec();
+		if (hidden) {
+			XFixesShowCursor(dpy, root);
+			hidden = 0;
+		}
+	}
 	XFreeEventData(dpy, c);
 }
 
@@ -2703,7 +2718,7 @@ run(void)
 		}
 		if (!running || !(left = releasedue()))
 			continue;
-		left = nextframe(left);
+		left = idlepointer(nextframe(left));
 		if (!XPending(dpy) && poll(&pfd, 1, left) > 0 && pfd.revents & (POLLERR|POLLHUP))
 			break;
 	}
@@ -2988,16 +3003,12 @@ setup(void)
 	XkbSetDetectableAutoRepeat(dpy, True, NULL);
 	{
 		int ev, err, major = 2, minor = 2;
-		unsigned char m[XIMaskLen(XI_LASTEVENT)] = { 0 };
-		XIEventMask em = { XIAllMasterDevices, sizeof(m), m };
 
 		if (XQueryExtension(dpy, "XInputExtension", &xi2opcode, &ev, &err)
-		&& XIQueryVersion(dpy, &major, &minor) == Success) {
-			XISetMask(m, XI_RawKeyPress);
-			XISelectEvents(dpy, root, &em, 1);
-		} else {
+		&& XIQueryVersion(dpy, &major, &minor) == Success)
+			watchpointer();
+		else
 			xi2opcode = -1;
-		}
 	}
 	grabkeys();
 	focus(NULL);
@@ -4142,6 +4153,12 @@ loadxrdb(void)
 		layouticon = XrmGetResource(db, "dwm.layouticon", "dwm.layouticon", &rtype, &v)
 			? resourcechoice(db, "dwm.layouticon", layouticons, LENGTH(layouticons)) : 1;
 		tagmark = resourcechoice(db, "dwm.selectedtag", tagmarks, LENGTH(tagmarks));
+		hidecursor = 1000 * resourcenumber(db, "dwm.hidecursor", 0, 0, 600);
+		cursorsize = resourcenumber(db, "Xcursor.size", 24, 8, 512);
+		if (XrmGetResource(db, "Xcursor.theme", "Xcursor.theme", &rtype, &v) && v.addr)
+			snprintf(cursortheme, sizeof cursortheme, "%s", v.addr);
+		if (XrmGetResource(db, "dwm.cursor", "dwm.cursor", &rtype, &v) && v.addr)
+			snprintf(cursorkey, sizeof cursorkey, "%s", v.addr);
 		XrmDestroyDatabase(db);
 	}
 	XFree(p);
@@ -4153,12 +4170,17 @@ reloadcolors(void)
 	Clr **old = scheme;
 	Monitor *m;
 	Client *c;
-	int i, before[] = { gaps, bargap, barsize, bartext, border, glow };
-	char font[sizeof barfont];
+	int i, before[] = { gaps, bargap, barsize, bartext, border, glow, hidecursor };
+	char font[sizeof barfont], key[sizeof cursorkey];
 
 	strcpy(font, barfont);
+	strcpy(key, cursorkey);
 	loadtagicons();
 	loadxrdb();
+	if (strcmp(key, cursorkey))
+		reloadcursors();
+	if (hidecursor != before[6])
+		watchpointer();
 	hidetagpreview(selmon);
 	scheme = ecalloc(LENGTH(colors) + 1, sizeof(Clr *));
 	scheme[LENGTH(colors)] = drw_scm_create(drw, (const char **)colors[0], alphas[0], 3);
@@ -4180,6 +4202,70 @@ reloadcolors(void)
 		resizebars();
 	else
 		updatestatus();
+}
+
+void
+reloadcursors(void)
+{
+	char size[8], path[PATH_MAX];
+	const char *home = getenv("HOME"), *dirs[] = { "/usr/share/icons/Adwaita/cursors", path };
+	struct dirent *e;
+	Cursor new;
+	DIR *d;
+	int i;
+
+	snprintf(path, sizeof path, "%s/.icons/Navi/cursors", home ? home : "");
+	snprintf(size, sizeof size, "%d", cursorsize);
+	setenv("XCURSOR_THEME", cursortheme, 1);
+	setenv("XCURSOR_SIZE", size, 1);
+	XcursorSetTheme(dpy, cursortheme);
+	XcursorSetDefaultSize(dpy, cursorsize);
+	for (i = 0; i < LENGTH(dirs); i++) {
+		if (!(d = opendir(dirs[i])))
+			continue;
+		while ((e = readdir(d))) {
+			if (*e->d_name == '.' || strlen(e->d_name) == 32 || !(new = XcursorLibraryLoadCursor(dpy, e->d_name)))
+				continue;
+			XFixesChangeCursorByName(dpy, new, e->d_name);
+			XFreeCursor(dpy, new);
+		}
+		closedir(d);
+	}
+}
+
+void
+watchpointer(void)
+{
+	unsigned char m[XIMaskLen(XI_LASTEVENT)] = { 0 };
+	XIEventMask em = { XIAllMasterDevices, sizeof(m), m };
+
+	if (xi2opcode == -1)
+		return;
+	XISetMask(m, XI_RawKeyPress);
+	if (hidecursor) {
+		XISetMask(m, XI_RawMotion);
+		XISetMask(m, XI_RawButtonPress);
+	}
+	XISelectEvents(dpy, root, &em, 1);
+	moved = msec();
+	if (hidden)
+		XFixesShowCursor(dpy, root);
+	hidden = 0;
+}
+
+int
+idlepointer(int left)
+{
+	int wait = moved + hidecursor - msec();
+
+	if (!hidecursor || hidden || xi2opcode == -1)
+		return left;
+	if (wait > 0)
+		return left < 0 ? wait : MIN(left, wait);
+	XFixesHideCursor(dpy, root);
+	XFlush(dpy);
+	hidden = 1;
+	return left;
 }
 
 void

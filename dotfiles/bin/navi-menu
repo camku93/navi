@@ -37,14 +37,16 @@ menu_close() {
 }
 
 menu_ask() {
-	local prompt=$1 row=$2 how info text i=0
+	local prompt=$1 row=$2 how info text icon i=0
 	[ -e "$NAVI_MENU/quit" ] && return 1
 	{
 		printf '\0prompt\x1f%s\n' "$prompt"
 		printf '\0%s\x1ftrue\n' use-hot-keys keep-selection markup-rows
 		printf '\0new-selection\x1f%s\n' "$row"
 		while IFS= read -r text; do
-			printf '%s\0info\x1f%s\n' "$text" "$i"
+			icon=
+			[[ $text == *$'\t'/* ]] && icon=$'\x1ficon\x1f'${text##*$'\t'}
+			printf '%s\0info\x1f%s%s\n' "${text%%$'\t'/*}" "$i" "$icon"
 			i=$((i + 1))
 		done
 	} > "$NAVI_MENU/page"
@@ -55,7 +57,8 @@ menu_ask() {
 			[ ! -f "${MENU_FONTS:-}" ] || export FONTCONFIG_FILE="$MENU_FONTS"
 			rofi -show menu -modi "menu:$HOME/.local/bin/navi-menu" -i -selected-row "$row" \
 				-kb-cancel "Control+g,Control+bracketleft" -kb-custom-1 Escape -theme "$HOME/.config/rofi/menu.rasi" \
-				${MENU_LINES:+-theme-str "listview { lines: $MENU_LINES; }"}
+				${MENU_LINES:+-theme-str "listview { lines: $MENU_LINES; }"} \
+				${MENU_ICONS:+-show-icons -theme-str "element { children: [element-text, element-icon]; } element-icon { size: $MENU_ICONS; background-color: transparent; }"}
 			: > "$NAVI_MENU/quit"
 			echo >&"$menu_choice"
 		} >/dev/null 2>&1 &

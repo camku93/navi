@@ -1,0 +1,56 @@
+bd_double_arrow 0 1 128 128 40 c7088f0f3e6c8088236ef8e1e3e70000 nwse-resize size_fdiag
+bottom_left_corner 1 1 26 232 40 sw-resize
+bottom_right_corner 2 1 229 232 40 se-resize
+bottom_side 3 1 129 234 40 s-resize
+bottom_tee 4 1 128 230 40
+center_ptr 5 1 127 17 40
+circle 6 1 55 17 40 forbidden
+context-menu 7 1 57 17 40
+copy 8 1 55 17 40 1081e37283d90000800003c07f3ef6bf 6407b0e94181790501fd1e167b474872 b66166c04f8c3109214a4fbd64a50fc8
+cross 9 1 128 128 40 cross_reverse diamond_cross
+crossed_circle 10 1 128 128 40 03b6e0fcb3499374a867c041f52298f0 not-allowed
+crosshair 11 1 128 128 40
+dnd_no_drop 12 1 100 65 40 no-drop
+dnd-ask 13 1 100 65 40
+dnd-copy 14 1 100 65 40
+dnd-link 15 1 100 65 40 alias
+dotbox 16 1 128 128 40 dot_box_mask draped_box icon target
+fd_double_arrow 17 1 128 128 40 fcf1c3c7cd4491d801f1e1c78f100000 nesw-resize size_bdiag
+grabbing 18 1 128 66 40 closedhand dnd-move dnd-none fcf21c00b30f7e3f83fe0dfd12e71cff
+hand1 19 1 144 79 40 grab openhand
+hand2 20 1 114 18 40 9d800788f1b08800ae810202380a0822 e29285e634086352946a0e7090d73106 pointer pointing_hand
+left_ptr 21 1 55 17 40 arrow default top_left_arrow
+left_ptr_watch 22 54 55 17 40 00000000000000020006000e7e9ffc3f 08e8e1c95fe2fc01f976f1e063a24ccd 3ecb610c1bf2410f44200f48c40d3599 progress
+left_side 76 1 21 128 40 w-resize
+left_tee 77 1 230 128 40
+link 78 1 55 17 40 3085a0e285430894940527032f8b26df 640fb0e74195791501fd1ed57b41487f a2a266d0498c3104214a47bd64ab0fc8
+ll_angle 79 1 30 223 40
+lr_angle 80 1 224 230 40
+move 81 1 128 128 40 4498f0e0c1937ffe01fd06f973665830 9081237383d90e509aa00f00170e968f all-scroll fleur size_all
+pencil 82 1 46 211 40 draft
+plus 83 1 128 128 40 cell
+pointer-move 84 1 55 17 40
+question_arrow 85 1 42 86 40 5c6cd98b3f3ebcb1f9c7f1c204630408 d9ce0ab605698f320427677b458ad60b help left_ptr_help whats_this
+right_ptr 86 1 204 17 40 draft_large draft_small
+right_side 87 1 233 128 40 e-resize
+right_tee 88 1 29 128 40
+sb_down_arrow 89 1 128 222 40 down-arrow
+sb_h_double_arrow 90 1 128 128 40 028006030e0e7ebffc7f7070c0600140 14fef782d02440884392942c1120523 col-resize ew-resize h_double_arrow size-hor size_hor split_h
+sb_left_arrow 91 1 33 128 40 left-arrow
+sb_right_arrow 92 1 223 128 40 right-arrow
+sb_up_arrow 93 1 128 33 40 up-arrow
+sb_v_double_arrow 94 1 128 128 40 00008160000006810000408080010102 2870a09082c103050810ffdffffe0204 double_arrow ns-resize row-resize size-ver size_ver split_v v_double_arrow
+tcross 95 1 128 128 40 color-picker
+top_left_corner 96 1 29 24 40 nw-resize
+top_right_corner 97 1 229 24 40 ne-resize
+top_side 98 1 128 23 40 n-resize
+top_tee 99 1 128 27 40
+ul_angle 100 1 33 33 40
+ur_angle 101 1 225 33 40
+vertical-text 102 1 128 128 40
+wait 103 54 128 128 40 watch
+wayland-cursor 157 1 128 128 40
+X_cursor 158 1 128 128 40 pirate x-cursor
+xterm 159 1 128 128 40 ibeam text
+zoom-in 160 1 116 116 40
+zoom-out 161 1 116 116 40

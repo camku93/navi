@@ -100,6 +100,9 @@ grep -qs '^NotShowIn=navi;' "$lfd" && stash "$lfd"
 stash "$HOME/.config/picom/navi-picom.conf"
 stash "$HOME/.config/dunst/dunstrc.d/navi-corners.conf"
 stash "$HOME/.config/dunst/dunstrc.d/navi-fonts.conf"
+stash "$HOME/.icons/Navi"
+stash "$HOME/.icons/Navi2"
+rmdir "$HOME/.icons" 2>/dev/null
 rmdir "$HOME/.config/picom" 2>/dev/null
 
 step "Removing dwm, st, dwmblocks and slock"

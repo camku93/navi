@@ -1,0 +1,379 @@
+#!/usr/bin/perl
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+use strict;
+use warnings;
+use Compress::Zlib qw(compress crc32);
+use File::Path qw(make_path remove_tree);
+
+my $home = $ENV{HOME} or die "navi-cursor: HOME isn't set\n";
+my $drawn = "$home/.config/navi/cursors";
+my $out = "$home/.icons/Navi";
+my @places = ("$home/.icons", "$home/.local/share/icons", '/usr/local/share/icons', '/usr/share/icons');
+
+sub slurp {
+	open my $f, '<:raw', $_[0] or return;
+	local $/;
+	return scalar <$f>;
+}
+
+sub theme_dir {
+	for (@places) { return "$_/$_[0]" if -d "$_/$_[0]/cursors" }
+	return;
+}
+
+sub title {
+	my $index = slurp("$_[0]/index.theme") // '';
+	return $index =~ /^Name\s*=\s*(\S.*?)\s*$/m ? $1 : $_[0] =~ s{.*/}{}r;
+}
+
+sub inherited {
+	my $index = slurp("$_[0]/index.theme") // '';
+	return $index =~ /^Inherits\s*=\s*(.*?)\s*$/m ? split(/[,;\s]+/, $1) : ();
+}
+
+sub list {
+	my %seen = map { $_ => 1 } qw(Navi Navi2 default Adwaita);
+	my @found;
+	for my $place (@places) {
+		for my $dir (glob "$place/*/cursors") {
+			my ($name) = $dir =~ m{([^/]+)/cursors$};
+			next if $seen{$name}++ || $name =~ /[^\w .+-]/ || !-e "$dir/left_ptr";
+			push @found, [$name, title("$place/$name")];
+		}
+	}
+	print "$_->[0]\t$_->[1]\n" for sort { lc $a->[1] cmp lc $b->[1] } @found;
+}
+
+sub rgb { map { hex } $_[0] =~ /^#(..)(..)(..)$/ }
+
+sub mix {
+	my ($from, $to, $much) = @_;
+	my @a = rgb($from);
+	my @b = rgb($to);
+	return sprintf '#%02x%02x%02x', map { $a[$_] + ($b[$_] - $a[$_]) * $much + 0.5 } 0 .. 2;
+}
+
+sub store {
+	my ($name, @frames) = @_;
+	my $at = 16 + 12 * @frames;
+	my ($toc, $body) = ('', '');
+	for (@frames) {
+		$toc .= pack 'V3', 0xfffd0002, $_->{size}, $at + length $body;
+		$body .= pack('V9', 36, 0xfffd0002, $_->{size}, 1, @$_{qw(w h x y delay)}) . $_->{pixels};
+	}
+	open my $f, '>:raw', "$out.new/cursors/$name" or return;
+	print $f 'Xcur', pack('V3', 16, 0x10000, scalar @frames), $toc, $body;
+	return close $f;
+}
+
+sub draw {
+	my ($style, $fill, $line, $size) = @_;
+	my $sheet = slurp("$drawn/$style.svg") // return;
+	my $list = slurp("$drawn/$style.list") // return;
+	my ($wide, $high) = $sheet =~ /viewBox="0 0 (\d+) (\d+)"/ or return;
+	my ($cols, $rows) = ($wide / 256, $high / 256);
+	my %color = ('#00FF00' => $fill, '#0000FF' => $line, '#FF0000' => $fill);
+	if ($fill ne '#000000' || $line ne '#ffffff') {
+		@color{'#96C865', '#FDBE2A', '#F1613A', '#4FADDF'} = ($fill) x 4;
+		@color{'#FCB813', '#F05024', '#7EBA41', '#32A0DA'} = map { mix($fill, $line, $_) } 0.9, 0.3, 0.7, 0.5;
+	}
+	$sheet =~ s{"(#[0-9A-F]{6})"}{'"' . ($color{$1} // $1) . '"'}ge;
+	my ($svg, $png) = ("$out.new/sheet.svg", "$out.new/sheet.png");
+	open my $f, '>', $svg or return;
+	print $f $sheet;
+	close $f or return;
+	my ($w, $h) = ($cols * $size, $rows * $size);
+	system('rsvg-convert', '-w', $w, '-h', $h, '-o', $png, $svg) == 0 or return;
+	my ($magick) = grep { -x } map { ("$_/magick", "$_/convert") } split /:/, $ENV{PATH};
+	open my $p, '-|:raw', $magick // return, $png, '-depth', 8, 'bgra:-' or return;
+	my $raw = do { local $/; <$p> };
+	close $p or return;
+	unlink $svg, $png;
+	length $raw == $w * $h * 4 or return;
+	my %flat = (0 => 0);
+	$raw = pack 'V*', map {
+		my $alpha = $_ >> 24;
+		$alpha == 255 ? $_ : $flat{$_} //= $alpha << 24
+			| int((($_ >> 16) & 255) * $alpha / 255 + 0.5) << 16
+			| int((($_ >> 8) & 255) * $alpha / 255 + 0.5) << 8
+			| int(($_ & 255) * $alpha / 255 + 0.5)
+	} unpack 'V*', $raw;
+	for (split /\n/, $list) {
+		my ($name, $first, $count, $x, $y, $delay, @aliases) = split / /;
+		my @frames;
+		for my $cell ($first .. $first + $count - 1) {
+			my $at = int($cell / $cols) * $size * $w + $cell % $cols * $size;
+			push @frames, {
+				w => $size, h => $size, size => $size, delay => $count > 1 ? $delay : 0,
+				x => int($x * $size / 256), y => int($y * $size / 256),
+				pixels => join '', map { substr $raw, ($at + $_ * $w) * 4, $size * 4 } 0 .. $size - 1
+			};
+		}
+		store($name, @frames) or return;
+		symlink $name, "$out.new/cursors/$_" for @aliases;
+	}
+	return 1;
+}
+
+sub resize {
+	my ($f, $size) = @_;
+	my ($w, $h) = @$f{qw(w h)};
+	my $ratio = $size / $f->{size};
+	my ($nw, $nh) = map { int($_ * $ratio + 0.5) || 1 } $w, $h;
+	my @p = unpack 'C*', $f->{pixels};
+	my $steps = sub {
+		my ($old, $new) = @_;
+		my $n = $old > $new ? int($old / $new + 0.999) : 1;
+		return map {
+			my $i = $_;
+			my %share;
+			for my $k (0 .. $n - 1) {
+				my $at = ($i + ($k + 0.5) / $n) * $old / $new - 0.5;
+				$at = $at < 0 ? 0 : $at > $old - 1 ? $old - 1 : $at;
+				my $low = int $at;
+				$share{$low} += (1 - $at + $low) / $n;
+				$share{$low + 1} += ($at - $low) / $n if $at > $low;
+			}
+			[map { [$_ * 4, $share{$_}] } keys %share];
+		} 0 .. $new - 1;
+	};
+	my @across = $steps->($w, $nw);
+	my @wide;
+	for my $y (0 .. $h - 1) {
+		my $row = $y * $w * 4;
+		for my $x (@across) {
+			for my $c (0 .. 3) {
+				my $v = 0;
+				$v += $p[$row + $_->[0] + $c] * $_->[1] for @$x;
+				push @wide, $v;
+			}
+		}
+	}
+	my @out;
+	for my $y ($steps->($h, $nh)) {
+		for my $x (0 .. $nw * 4 - 1) {
+			my $v = 0.5;
+			$v += $wide[$_->[0] * $nw + $x] * $_->[1] for @$y;
+			push @out, int $v;
+		}
+	}
+	return { w => $nw, h => $nh, size => $size, delay => $f->{delay}, x => int($f->{x} * $ratio), y => int($f->{y} * $ratio), pixels => pack 'C*', @out };
+}
+
+sub fits { abs($_[0] - $_[1]) <= $_[1] / 10 }
+
+sub frames {
+	my ($file, $want) = @_;
+	my $data = slurp($file) // return;
+	return if length $data < 16 || substr($data, 0, 4) ne 'Xcur';
+	my ($header, undef, $count) = unpack 'V3', substr $data, 4, 12;
+	return if $count > 4096 || length $data < $header + 12 * $count;
+	my @toc = map { [unpack 'V3', substr $data, $header + 12 * $_, 12] } 0 .. $count - 1;
+	@toc = grep { $_->[0] == 0xfffd0002 && $_->[2] + 36 <= length $data } @toc or return;
+	my ($best) = sort { abs($a - $want) <=> abs($b - $want) || $b <=> $a } map { $_->[1] } @toc;
+	my @frames;
+	for (grep { $_->[1] == $best } @toc) {
+		my ($w, $h, $x, $y, $delay) = unpack 'V5', substr $data, $_->[2] + 16, 20;
+		next if $w > 512 || $h > 512 || $_->[2] + 36 + $w * $h * 4 > length $data;
+		push @frames, { w => $w, h => $h, size => $best, x => $x, y => $y, delay => $delay,
+			pixels => substr $data, $_->[2] + 36, $w * $h * 4 };
+	}
+	return @frames;
+}
+
+sub has_size {
+	my ($file, $size) = @_;
+	my $data = slurp($file) // return;
+	return if length $data < 16;
+	my ($header, undef, $count) = unpack 'V3', substr $data, 4, 12;
+	return if $count > 4096 || length $data < $header + 12 * $count;
+	return grep { $_->[0] == 0xfffd0002 && fits($_->[1], $size) } map { [unpack 'V3', substr $data, $header + 12 * $_, 12] } 0 .. $count - 1;
+}
+
+sub parts {
+	my $p = shift;
+	my $alpha = $p >> 24 or return (0, 0, 0);
+	my @c = map { my $v = (($p >> $_) & 255) * 255 / $alpha; $v > 255 ? 255 : $v } 16, 8, 0;
+	my ($low, $high) = (sort { $a <=> $b } @c)[0, 2];
+	return ($alpha, (0.3 * $c[0] + 0.59 * $c[1] + 0.11 * $c[2]) / 255, $high - $low);
+}
+
+sub inside {
+	my $f = shift;
+	my $w = $f->{w};
+	my @p = unpack 'V*', $f->{pixels};
+	my %in = map { $_ => 1 } grep { $p[$_] >> 24 > 250 } 0 .. $#p;
+	my %last;
+	while (%in) {
+		%last = %in;
+		%in = map { $_ => 1 } grep {
+			$_ % $w && $_ % $w < $w - 1 && $last{$_ - 1} && $last{$_ + 1} && $last{$_ - $w} && $last{$_ + $w}
+		} keys %last;
+	}
+	my ($light, $vivid, $n) = (0, 0, scalar keys %last);
+	for (keys %last) {
+		my (undef, $l, $s) = parts($p[$_]);
+		$light += $l;
+		$vivid += $s;
+	}
+	return $n ? ($light / $n, $vivid / $n) : (0, 0);
+}
+
+sub changer {
+	my ($pointer, $fill, $line) = @_;
+	my ($light, $vivid) = inside($pointer);
+	my @fill = rgb($fill);
+	my @line = rgb($line);
+	my ($from, $to) = $light > 0.5 || $vivid > 60 ? (\@line, \@fill) : (\@fill, \@line);
+	my %new;
+	my $change = sub {
+		my $p = shift;
+		my ($alpha, $l, $s) = parts($p);
+		if ($vivid > 60) {
+			$l = $s / $vivid;
+			$l = 1 if $l > 1;
+		} elsif ($s > 60) {
+			return $p;
+		} else {
+			$l = $light > 0.5 ? $l / $light : ($l - $light) / (1 - $light);
+			$l = $l < 0 ? 0 : $l > 1 ? 1 : $l;
+		}
+		my @c = map { int(($from->[$_] + ($to->[$_] - $from->[$_]) * $l) * $alpha / 255 + 0.5) } 0 .. 2;
+		return $alpha << 24 | $c[0] << 16 | $c[1] << 8 | $c[2];
+	};
+	return sub {
+		my $f = shift;
+		my $w = $f->{w};
+		my @p = unpack 'V*', $f->{pixels};
+		my @solid = map { $_ >> 24 > 150 } @p;
+		$f->{pixels} = pack 'V*', map {
+			my $i = $_;
+			!$p[$i] ? 0
+				: $solid[$i] || grep({ $_ >= 0 && $solid[$_] } map { $_ - 1, $_, $_ + 1 } $i - $w, $i, $i + $w)
+				? $new{$p[$i]} //= $change->($p[$i]) : $p[$i]
+		} 0 .. $#p;
+	};
+}
+
+sub recolor {
+	my ($dirs, $fill, $line, $size) = @_;
+	my ($pointer) = frames("$dirs->[0]/left_ptr", $size) or return;
+	my $change = $fill eq 'own' ? sub { } : changer($pointer, $fill, $line);
+	my %done;
+	for my $dir (@$dirs) {
+		for my $file (glob "$dir/*") {
+			my $name = $file =~ s{.*/}{}r;
+			next if $done{$name}++;
+			if (-l $file && readlink($file) !~ m{/} && -e $file) {
+				symlink readlink($file), "$out.new/cursors/$name";
+				next;
+			}
+			my @frames = frames($file, $size) or next;
+			$change->($_) for @frames;
+			@frames = map { resize($_, $size) } @frames unless fits($frames[0]{size}, $size);
+			store($name, @frames) or return;
+		}
+	}
+	return 1;
+}
+
+sub picture {
+	my ($f, $file) = @_;
+	my ($w, $h) = @$f{qw(w h)};
+	my @p = unpack 'V*', $f->{pixels};
+	my @seen = grep { $p[$_] >> 24 > 20 } 0 .. $#p or return;
+	my ($top, $bottom) = (int($seen[0] / $w), int($seen[-1] / $w));
+	my ($left, $right) = (sort { $a <=> $b } map { $_ % $w } @seen)[0, -1];
+	my $side = $bottom - $top > $right - $left ? $bottom - $top + 1 : $right - $left + 1;
+	my $rows = '';
+	for my $y ($top .. $top + $side - 1) {
+		$rows .= "\0" . pack 'N*', map {
+			my $p = $_ < $w && $y < $h ? $p[$y * $w + $_] : 0;
+			my $alpha = $p >> 24;
+			my @c = map { my $v = $alpha ? (($p >> $_) & 255) * 255 / $alpha : 0; $v > 255 ? 255 : int $v } 16, 8, 0;
+			$c[0] << 24 | $c[1] << 16 | $c[2] << 8 | $alpha;
+		} $left .. $left + $side - 1;
+	}
+	open my $o, '>:raw', $file or return;
+	print $o "\x89PNG\r\n\x1a\n";
+	for (['IHDR', pack 'N2C5', $side, $side, 8, 6, 0, 0, 0], ['IDAT', compress($rows)], ['IEND', '']) {
+		print $o pack('N', length $_->[1]), @$_, pack 'N', crc32($_->[0] . $_->[1]);
+	}
+	return close $o;
+}
+
+sub pictures {
+	my ($dir, $fill, $line, @styles) = @_;
+	make_path($dir);
+	for my $style (@styles) {
+		my $file = "$dir/$style.png";
+		if (-f "$drawn/$style.svg") {
+			my $sheet = slurp("$drawn/$style.svg");
+			my ($cell) = (slurp("$drawn/$style.list") // '') =~ /^left_ptr (\d+) /m or next;
+			my $svg = (split /\n/, $sheet)[$cell + 1];
+			$svg =~ s/ x="\d+" y="\d+" width="256" height="256" viewBox="[^"]*"/ xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="36 8 204 236" fill="none"/;
+			my %color = ('#00FF00' => $fill eq 'own' ? '#000000' : $fill, '#0000FF' => $fill eq 'own' ? '#ffffff' : $line);
+			$svg =~ s{"(#[0-9A-F]{6})"}{'"' . ($color{$1} // $1) . '"'}ge;
+			open my $p, '|-', 'rsvg-convert', '-h', 64, '-o', $file or next;
+			print $p $svg;
+			close $p;
+		} elsif (my $from = theme_dir($style)) {
+			my ($f) = frames("$from/cursors/left_ptr", 64) or next;
+			changer($f, $fill, $line)->($f) if $fill ne 'own';
+			picture($f, $file);
+		}
+	}
+}
+
+sub build {
+	my ($style, $fill, $line, $size) = @_;
+	my $own = $fill eq 'own';
+	remove_tree("$out.new");
+	make_path("$out.new/cursors");
+	my $inherits = 'Adwaita';
+	if (-f "$drawn/$style.svg") {
+		draw($style, $own ? ('#000000', '#ffffff') : ($fill, $line), $size) or return;
+	} else {
+		my $dir = theme_dir($style) // return;
+		if ($own && has_size("$dir/cursors/left_ptr", $size)) {
+			rmdir "$out.new/cursors";
+			symlink "$dir/cursors", "$out.new/cursors" or return;
+			$inherits = join ',', inherited($dir), 'Adwaita';
+		} else {
+			my $base = theme_dir('Adwaita');
+			recolor([map { "$_/cursors" } $dir, $base && $base ne $dir ? $base : ()], $fill, $line, $size) or return;
+		}
+	}
+	if (-d "$out.new/cursors" && !-l "$out.new/cursors") {
+		for (qw(bd_double_arrow nwse-resize bottom_right_corner)) {
+			symlink $_, "$out.new/cursors/sizing" if -e "$out.new/cursors/$_";
+		}
+	}
+	open my $f, '>', "$out.new/index.theme" or return;
+	print $f "[Icon Theme]\nName=Navi\nInherits=$inherits\n";
+	close $f or return;
+	remove_tree("$out.old");
+	rename $out, "$out.old" if -e $out;
+	rename "$out.new", $out or return;
+	remove_tree("$out.old");
+	symlink 'Navi', "${out}2";
+	return 1;
+}
+
+my ($what, @args) = @ARGV;
+$what //= '';
+if ($what eq 'list' && !@args) {
+	list();
+} elsif ($what eq 'build' && @args == 4 && $args[3] =~ /^[1-9]\d{0,2}$/ && $args[0] !~ m{/}
+	&& ($args[1] eq 'own' || "$args[1]$args[2]" =~ /^(#[0-9a-f]{6}){2}$/i)) {
+	unless (build(@args)) {
+		remove_tree("$out.new");
+		exit 1;
+	}
+} elsif ($what eq 'pictures' && @args >= 4) {
+	pictures(@args);
+} else {
+	print STDERR "Usage: navi-cursor list\n       navi-cursor build style own|fill outline size\n";
+	exit 1;
+}

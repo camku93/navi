@@ -24,6 +24,8 @@ libxinerama
 libxi
 libxext
 libxdamage
+libxfixes
+libxcursor
 imlib2
 libxrandr
 harfbuzz

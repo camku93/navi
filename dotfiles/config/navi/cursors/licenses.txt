@@ -1,0 +1,5 @@
+bibata-modern.svg, bibata-modern.list, bibata-original.svg, bibata-original.list
+
+Bibata by Abdulkaiz Khatri, https://github.com/ful1e5/Bibata_Cursor
+Every pointer is on one sheet here, and the shapes are unchanged.
+GNU General Public License version 3, https://www.gnu.org/licenses/gpl-3.0.txt

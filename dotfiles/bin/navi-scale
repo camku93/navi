@@ -60,18 +60,21 @@ apply() {
 		mkdir -p "${file%/*}"
 		printf '%s\n' "$dpi" > "$file"
 	fi
-	printf 'Xft.dpi: %s\nXcursor.theme: Adwaita\nXcursor.size: %s\n' "$dpi" $((dpi / 4)) | xrdb -merge
+	cursor=$(navi-appearance --cursor "$dpi") || cursor="Adwaita $((dpi / 4))"
+	size=${cursor#* }
+	size=${size%% *}
+	printf 'Xft.dpi: %s\nXcursor.theme: %s\nXcursor.size: %s\ndwm.cursor: %s\n' "$dpi" "${cursor%% *}" "$size" "$cursor" | xrdb -merge
 	mkdir -p "$HOME/.config/rofi"
 	printf 'configuration {\n\tdpi: %s;\n}\n' "$dpi" > "$HOME/.config/rofi/navi-scale.rasi"
 	{
-		printf 'Xft/DPI %s\nGtk/CursorThemeName "Adwaita"\nGtk/CursorThemeSize %s\n' \
-			$((dpi * 1024)) $((dpi / 4))
+		printf 'Xft/DPI %s\nGtk/CursorThemeName "%s"\nGtk/CursorThemeSize %s\n' \
+			$((dpi * 1024)) "${cursor%% *}" "$size"
 		program-mode --settings
 		navi-appearance --settings
 	} > "$HOME/.config/navi/xsettingsd.conf"
 	pkill -HUP -x xsettingsd
 	popups
-	printf 'export XCURSOR_THEME=Adwaita XCURSOR_SIZE=%s\n' $((dpi / 4))
+	printf 'export XCURSOR_THEME=%s XCURSOR_SIZE=%s\n' "${cursor%% *}" "$size"
 }
 
 if [ "$1" = --apply ]; then

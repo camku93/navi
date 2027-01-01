@@ -9,9 +9,11 @@ OUT="$HOME/.config/picom/navi-picom.conf"
 ICONS="$HOME/.cache/dwm-tagicons"
 MENU_FONTS="$HOME/.config/navi/fonts/fonts.conf"
 MENU_LINES=11
-KEYS=(corners open close move tags highlight rofi notes alert bounce feel speed gaps border outline glow_size glow_strength glow_color padding bar_tags bar_selected bar_sort bar_right bar_numbers bar_clock bar_space bar_tagplace bar_layout bar_left bar_middle bar_hidden bar_height bar_text bar_gap font_bar font_terminal font_programs text_menus text_terminal text_programs)
+MENU_ICONS=1em
+POINTERS="$HOME/.cache/navi-cursors"
+KEYS=(corners open close move tags highlight rofi notes alert bounce feel speed gaps border outline glow_size glow_strength glow_color padding bar_tags bar_selected bar_sort bar_right bar_numbers bar_clock bar_space bar_tagplace bar_layout bar_left bar_middle bar_hidden bar_height bar_text bar_gap font_bar font_terminal font_programs text_menus text_terminal text_programs cursor_style cursor_color cursor_size cursor_hide)
 
-defaults() { corners=0 open=off close=off move=off tags=off highlight=instant rofi=same notes=same alert=off bounce=light feel=smooth speed=300 gaps=default border=default outline=solid glow_size=24 glow_strength=100 glow_color=accent padding=default bar_tags=numbers bar_selected=block bar_sort=with-icons bar_right=default bar_numbers=off bar_clock=time bar_space=filled bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk' bar_height=100 bar_text=100 bar_gap=default font_bar=default font_terminal=default font_programs=default text_menus=100 text_terminal=100 text_programs=100; }
+defaults() { corners=0 open=off close=off move=off tags=off highlight=instant rofi=same notes=same alert=off bounce=light feel=smooth speed=300 gaps=default border=default outline=solid glow_size=24 glow_strength=100 glow_color=accent padding=default bar_tags=numbers bar_selected=block bar_sort=with-icons bar_right=default bar_numbers=off bar_clock=time bar_space=filled bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk' bar_height=100 bar_text=100 bar_gap=default font_bar=default font_terminal=default font_programs=default text_menus=100 text_terminal=100 text_programs=100 cursor_style=Adwaita cursor_color=default cursor_size=100 cursor_hide=0; }
 
 defaults
 # shellcheck disable=SC1090
@@ -20,6 +22,8 @@ defaults
 [[ $speed =~ ^[0-9]{2,4}$ ]] || speed=300
 [[ $glow_size =~ ^[0-9]{1,2}$ ]] || glow_size=24
 [[ $glow_strength =~ ^[0-9]{1,3}$ ]] || glow_strength=100
+[[ $cursor_size =~ ^[0-9]{2,3}$ ]] || cursor_size=100
+[[ $cursor_hide =~ ^[0-9]{1,3}$ ]] || cursor_hide=0
 drawn="$bar_right $bar_numbers $bar_clock $bar_left $bar_middle $bar_hidden"
 
 save() {
@@ -506,9 +510,56 @@ apply_highlight() {
 	EOF
 }
 
+cursor_colors() {
+	case $cursor_color in
+	black) echo '#000000 #ffffff' ;;
+	white) echo '#ffffff #000000' ;;
+	theme | theme-outline)
+		(
+			navi_accent='#b8567f' navi_base='#0d0d12' navi_text='#ffffff'
+			# shellcheck source=/dev/null
+			. "$HOME/.config/navi/theme/colors.sh" 2>/dev/null
+			[ "$cursor_color" = theme ] || { echo "$navi_base $navi_accent"; exit; }
+			awk -v a="$navi_accent" -v b="$navi_base" -v t="$navi_text" '
+			function c(h, i) { h = strtonum("0x" substr(h, i, 2)) / 255; return h <= 0.03928 ? h / 12.92 : ((h + 0.055) / 1.055) ^ 2.4 }
+			function lum(h) { return 0.2126 * c(h, 2) + 0.7152 * c(h, 4) + 0.0722 * c(h, 6) + 0.05 }
+			function contrast(x, y) { return x > y ? x / y : y / x }
+			BEGIN { print a, contrast(lum(a), lum(b)) >= contrast(lum(a), lum(t)) ? b : t }'
+		) ;;
+	*) echo own own ;;
+	esac
+}
+
+cursor() {
+	local size=$(($1 * cursor_size / 400)) key name last built="$HOME/.icons/Navi/navi"
+	[ "$size" -lt 8 ] && size=8
+	[ "$size" -gt 256 ] && size=256
+	if [ "$cursor_style$cursor_color" != Adwaitadefault ]; then
+		key="$size $cursor_style $(cursor_colors)"
+		last=$(cat "$built" 2>/dev/null)
+		[ "${last#* }" = "$key" ] && { echo "$last"; return; }
+		name=Navi
+		[ "${last%% *}" = Navi ] && name=Navi2
+		# shellcheck disable=SC2046
+		navi-cursor build "$cursor_style" $(cursor_colors) "$size" && echo "$name $key" | tee "$built" && return
+	fi
+	echo "Adwaita $size"
+}
+
+apply_cursor() {
+	echo "dwm.hidecursor: $cursor_hide" | xrdb -merge
+	navi-scale --apply >/dev/null
+}
+
+recolor_cursor() {
+	[[ $cursor_color == theme* ]] && [ -n "${DISPLAY:-}" ] || return 0
+	navi-scale --apply >/dev/null
+}
+
 apply_bar() {
 	apply_highlight
 	xrdb -merge <<-EOF
+	dwm.hidecursor: $cursor_hide
 	dwm.tags: $bar_tags
 	dwm.selectedtag: $bar_selected
 	dwm.barspace: $bar_space
@@ -555,6 +606,8 @@ label() {
 	on) echo On ;;
 	same) echo "Same as windows" ;;
 	tag) echo "Bounce the tag" ;;
+	theme) echo "Theme color" ;;
+	theme-outline) echo "Theme outline" ;;
 	window) echo "Bounce the window" ;;
 	both) echo "Bounce both" ;;
 	middle) echo Center ;;
@@ -821,6 +874,106 @@ fonts_menu() {
 	done
 }
 
+POINTER_PACKAGES=(
+	"Breeze|breeze-cursors|From KDE Plasma" "Capitaine|capitaine-cursors|Like the ones on a Mac" "Comix|xcursor-comix|Like a comic book"
+	"Vanilla DMZ|xcursor-vanilla-dmz|The plain white classic" "Vimix|vimix-cursors|Flat and round" "X.Org|xcursor-themes|Old school X cursors"
+)
+
+more_cursors() {
+	local p i list=() title package about
+	for p in "${POINTER_PACKAGES[@]}"; do
+		IFS='|' read -r _ package _ <<< "$p"
+		pacman -Q "$package" >/dev/null 2>&1 || list+=("$p")
+	done
+	if [ ${#list[@]} -eq 0 ]; then
+		echo "They're all installed" | menu_ask "Get more cursors" 0 >/dev/null
+		return 1
+	fi
+	i=$(for p in "${list[@]}"; do
+		IFS='|' read -r title _ about <<< "$p"
+		row "$title" "$(dim "$about")"
+	done | columns | menu_ask "Get more cursors" 0) || return 1
+	[[ $i =~ ^[0-9]+$ ]] || return 1
+	menu_hide
+	IFS='|' read -r title package _ <<< "${list[i]}"
+	"${TERMINAL:-st}" -e "$0" --install-cursor "$package" "$title"
+	exit
+}
+
+install_cursor() {
+	local package=$1 name=$2 before new
+	echo "Installing $package"
+	before=$(navi-cursor list)
+	if sudo pacman -S --needed "$package" && new=$(navi-cursor list | grep -vxF "$before" | head -n 1 | cut -f 1) && [ -n "$new" ]; then
+		cursor_style=$new
+		save
+		apply_cursor
+		notify-send "Cursor" "$name is installed and in use."
+	else
+		echo
+		read -rsn1 -p "It didn't install. Press any key to close."
+	fi
+}
+
+cursor_title() {
+	case $1 in
+	bibata-modern) echo "Bibata Modern" ;;
+	bibata-original) echo "Bibata Original" ;;
+	*) navi-cursor list | awk -F '\t' -v id="$1" '$1 == id { name = $2 } END { print name ? name : id }' ;;
+	esac
+}
+
+pick_cursor() {
+	local i at=1 s ids names colors dir
+	colors=$(cursor_colors)
+	dir="$POINTERS/${colors//[# ]/}"
+	while :; do
+		mapfile -t ids < <(printf '%s\n' more Adwaita bibata-modern bibata-original; navi-cursor list | cut -f 1)
+		mapfile -t names < <(printf '%s\n' "Get more cursors" Adwaita "Bibata Modern" "Bibata Original"; navi-cursor list | cut -f 2)
+		# shellcheck disable=SC2086
+		navi-cursor pictures "$dir" $colors "${ids[@]:1}"
+		for i in "${!ids[@]}"; do [ "${ids[i]}" = "$cursor_style" ] && at=$i; done
+		i=$(for i in "${!ids[@]}"; do
+			s=${names[i]//&/&amp;}
+			s=${s//</&lt;}
+			case ${ids[i]} in
+			more) echo "$s"; continue ;;
+			bibata-modern) s=$(row "$s" "$(dim "Rounded")") ;;
+			bibata-original) s=$(row "$s" "$(dim "Sharp corners")") ;;
+			Adwaita) s=$(row "$s" "$(dim "Navi's default")") ;;
+			esac
+			printf '%s%s\t%s\n' "$s" "$(marked "${ids[i]}" "$cursor_style")" "$dir/${ids[i]}.png"
+		done | columns | menu_ask "Style" "$at") || return 1
+		[[ $i =~ ^[0-9]+$ ]] || continue
+		if [ "$i" -eq 0 ]; then more_cursors; continue; fi
+		cursor_style=${ids[i]}
+		return
+	done
+}
+
+cursor_menu() {
+	local at=0 v hide
+	while :; do
+		hide="After $cursor_hide seconds"
+		case $cursor_hide in 0) hide=Never ;; 1) hide="After 1 second" ;; esac
+		at=$({
+			row "Style" "$(cursor_title "$cursor_style")"
+			row "Color" "$(label "$cursor_color")"
+			row "Size" "$cursor_size%"
+			row "Hide when idle" "$hide"
+		} | columns | menu_ask "Cursor" "$at") || return
+		case $at in
+		0) pick_cursor || continue ;;
+		1) v=$(pick "$cursor_color" "Color" "default|The style's own colors" "theme|Filled with your theme's color" "theme-outline|Outlined in your theme's color" black white) || continue; cursor_color=$v ;;
+		2) v=$(number "Size" % 50 400 "$cursor_size" 75:Small 100:Normal 125:"A bit bigger" 150:Big 200:"Very big" 300:Huge) || continue; cursor_size=$v ;;
+		3) v=$(number "Hide when idle" " sec" 0 600 "$cursor_hide" 0:Never 1:"Very fast" 3:Fast 5:Normal 10:Slow) || continue; cursor_hide=$v ;;
+		*) at=0; continue ;;
+		esac
+		save
+		apply_cursor
+	done
+}
+
 SPACES=(default:Default 0:None 3:Tiny 6:Small 10:Medium 16:Big 24:"Very big" 40:Huge)
 
 windows_menu() {
@@ -1006,6 +1159,7 @@ reset_menu() {
 	set_tags numbers
 	save
 	apply_bar
+	apply_cursor
 	apply
 }
 
@@ -1020,6 +1174,7 @@ menu() {
 			row "Windows" "$(dim "Gaps, padding, corners, borders and glow")"
 			row "Animations" "$(dim "Opening, closing, moving and switching tags")"
 			row "Fonts" "$(dim "Fonts and text sizes")"
+			row "Cursor" "$(dim "Style, color and size")"
 			row "Reset" "$(dim "Back to Navi's defaults")"
 		} | columns | menu_ask "Appearance" "$at") || exit 0
 		case $at in
@@ -1027,7 +1182,8 @@ menu() {
 		1) windows_menu ;;
 		2) animations_menu ;;
 		3) fonts_menu ;;
-		4) reset_menu ;;
+		4) cursor_menu ;;
+		5) reset_menu ;;
 		*) at=0 ;;
 		esac
 	done
@@ -1042,9 +1198,12 @@ case ${1:-} in
 	printf '%s %s\n' --config "$OUT" ;;
 --menus)
 	menus
+	recolor_cursor
 	[ "$outline" = solid ] || [ ! -f "$OUT" ] || write ;;
 --bar) apply_bar ;;
 --settings) program_font ;;
+--cursor) [[ ${2:-} =~ ^[0-9]+$ ]] || exit 1; cursor "$2" ;;
+--install-cursor) [ $# -eq 3 ] || exit 1; install_cursor "$2" "$3" ;;
 --install) [ $# -eq 4 ] || exit 1; install_font "$2" "$3" "$4" ;;
 "") menu ;;
 *) printf 'Usage: navi-appearance\n' >&2; exit 1 ;;
