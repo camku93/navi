@@ -1,0 +1,78 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+state="$HOME/.local/state/navi/slideshow"
+bg="${XDG_DATA_HOME:-$HOME/.local/share}/bg"
+wall_show=off wall_folder='' wall_every=5 wall_order=shuffle
+# shellcheck source=/dev/null
+[ -f "$HOME/.config/navi/appearance" ] && . "$HOME/.config/navi/appearance"
+folder=${wall_folder:-$HOME/Pictures/Wallpapers}
+case $wall_every in '' | *[!0-9]* | 0) wall_every=5 ;; esac
+
+pictures() {
+	find -L "$folder" -mindepth 1 -name '.*' -prune -o -type f \
+		\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) -print 2>/dev/null | sort -V
+}
+
+stop() {
+	pid=$(cat "$state/pid" 2>/dev/null)
+	rm -f "$state/pid"
+	[ -n "$pid" ] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'navi-slideshow loop' && kill "$pid"
+}
+
+next() {
+	pictures > "$state/all"
+	[ -s "$state/all" ] || return 1
+	touch "$state/shown"
+	last=$(tail -n 1 "$state/shown")
+	if [ "$wall_order" = name ]; then
+		img=$({ cat "$state/all"; printf '%s\n' "$last"; } | sort -V | uniq | grep -Fx -A 1 -e "$last" | sed -n 2p)
+		[ -n "$img" ] || img=$(head -n 1 "$state/all")
+		printf '%s\n' "$img" > "$state/shown"
+		return
+	fi
+	img=$(grep -Fxv -f "$state/shown" "$state/all" | shuf -n 1)
+	if [ -z "$img" ]; then
+		printf '%s\n' "$last" > "$state/shown"
+		img=$(grep -Fxv -e "$last" "$state/all" | shuf -n 1)
+		img=${img:-$last}
+	fi
+	printf '%s\n' "$img" >> "$state/shown"
+}
+
+show() {
+	tries=0
+	while [ "$tries" -lt 20 ] && next; do
+		setbg "$img" 2>/dev/null && return
+		tries=$((tries + 1))
+	done
+	return 1
+}
+
+left() {
+	age=$(($(date +%s) - $(stat -c %Y "$bg" 2>/dev/null || echo 0)))
+	[ "$age" -lt 0 ] && touch "$bg" && age=0
+	echo $((wall_every * 60 - age))
+}
+
+case ${1:-} in
+start)
+	stop
+	[ "$wall_show" = on ] || exit 0
+	mkdir -p "$state"
+	setsid "$0" loop "${2:-}" </dev/null >/dev/null 2>&1 &
+	echo $! > "$state/pid" ;;
+loop)
+	[ "${2:-}" = now ] && show
+	while xset q >/dev/null 2>&1; do
+		wait=$(left)
+		if [ "$wait" -gt 0 ]; then
+			[ "$wait" -gt 60 ] && wait=60
+			sleep "$wait"
+		else
+			show || sleep 60
+		fi
+	done ;;
+stop) stop ;;
+*) echo "Usage: navi-slideshow start|stop" >&2; exit 1 ;;
+esac

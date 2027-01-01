@@ -3,23 +3,40 @@
 
 bg="${XDG_DATA_HOME:-$HOME/.local/share}/bg"
 default="$HOME/Pictures/Wallpapers/wallpaper.jpg"
+wall_show=off wall_fade=1.5 fade=0
+# shellcheck source=/dev/null
+[ -f "$HOME/.config/navi/appearance" ] && . "$HOME/.config/navi/appearance"
+
+draw() {
+	if command -v xwallpaper >/dev/null 2>&1; then
+		set -- xwallpaper --zoom "$1"
+	elif command -v feh >/dev/null 2>&1; then
+		set -- feh --no-fehbg --bg-fill "$1"
+	else
+		echo "setbg: install xwallpaper or feh" >&2
+		return 1
+	fi
+	if [ "$fade" != 0 ] && command -v navi-fade >/dev/null 2>&1; then
+		navi-fade "$fade" "$@"
+	else
+		"$@"
+	fi
+}
 
 if [ -n "$1" ]; then
 	[ -f "$1" ] || { echo "setbg: $1 is not a file" >&2; exit 1; }
+	[ "$wall_show" = on ] && fade=$wall_fade
 	mkdir -p "${bg%/*}"
-	cp -f "$1" "$bg"
+	find "${bg%/*}" -maxdepth 1 -name 'bg.[0-9]*' -mmin +1 -delete
+	new="$bg.$$"
+	cp -f "$1" "$new" && draw "$new" && mv -f "$new" "$bg" && exit
+	rm -f "$new"
+	exit 1
 elif [ ! -e "$bg" ] && [ -f "$default" ]; then
 	mkdir -p "${bg%/*}"
 	cp -f "$default" "$bg"
 fi
 
+[ "$wall_show" = on ] && navi-slideshow start
 [ -e "$bg" ] || exit 0
-
-if command -v xwallpaper >/dev/null 2>&1; then
-	xwallpaper --zoom "$bg"
-elif command -v feh >/dev/null 2>&1; then
-	feh --no-fehbg --bg-fill "$bg"
-else
-	echo "setbg: install xwallpaper or feh" >&2
-	exit 1
-fi
+draw "$bg"
