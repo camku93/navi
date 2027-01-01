@@ -26,6 +26,7 @@
 #include <poll.h>
 #include <limits.h>
 #include <locale.h>
+#include <math.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -291,6 +292,8 @@ static Spots barspots(Monitor *m);
 static void mixcolor(Clr *dst, Clr *a, Clr *b, int part);
 static int brightness(Clr *c);
 static Clr *readable(Clr *back);
+static double contrast(Clr *text, Clr *back);
+static void legible(Clr *text, Clr *back);
 static void drawside(int place, int x0);
 static void splitside(int place);
 static int placeof(int sig);
@@ -1050,6 +1053,7 @@ statustext(int x, int w, int bh, const char *text)
 	int inset = MAX(bh / 7, 2);
 
 	if (barright == RightBoxes && !statusflat && drw->scheme[ColBg].pixel != scheme[SchemeNorm][ColBg].pixel && w > 0) {
+		legible(&drw->scheme[ColFg], &drw->scheme[ColBg]);
 		XSetForeground(dpy, drw->gc, scheme[SchemeNorm][ColBg].pixel);
 		XFillRectangle(dpy, drw->drawable, drw->gc, x, 0, w, bh);
 		XSetForeground(dpy, drw->gc, drw->scheme[ColBg].pixel);
@@ -1298,7 +1302,9 @@ drawtag(Monitor *m, unsigned int i, int x, int w, int after, int occupied, int u
 	if (urgent)
 		text = scheme[sel ? SchemeSel : SchemeNorm][ColBg];
 	else {
-		text = tagmark == MarkArrow ? *readable(&back) : scheme[SchemeNorm][ColFg];
+		text = scheme[SchemeNorm][ColFg];
+		if (tagmark == MarkArrow)
+			legible(&text, &back);
 		if (usetagicons && tagmark != MarkBlock && !occupied)
 			mixcolor(&text, &text, &back, 60);
 		if (tagmark <= MarkRounded || tagmark == MarkArrow)
@@ -4285,7 +4291,8 @@ drawside(int place, int x0)
 		if (side->style == RightArrows) {
 			part = 100 * (left ? side->n - i : i + 1) / side->n;
 			mixcolor(&flat[ColBg], &scheme[SchemeNorm][ColBg], &scheme[SchemeSel][ColBg], part);
-			flat[ColFg] = *readable(&flat[ColBg]);
+			flat[ColFg] = scheme[SchemeNorm][ColFg];
+			legible(&flat[ColFg], &flat[ColBg]);
 			if (i) {
 				XSetForeground(dpy, drw->gc, left ? flat[ColBg].pixel : last.pixel);
 				XFillRectangle(dpy, drw->drawable, drw->gc, left ? x - bh / 2 : x, 0, bh / 2, bh);
@@ -4388,6 +4395,46 @@ readable(Clr *back)
 	Clr *fg = &scheme[SchemeNorm][ColFg], *bg = &scheme[SchemeNorm][ColBg];
 
 	return abs(brightness(fg) - brightness(back)) >= abs(brightness(bg) - brightness(back)) ? fg : bg;
+}
+
+double
+contrast(Clr *text, Clr *back)
+{
+	Clr *c[] = { text, back };
+	double y[2], diff;
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		y[i] = 0.2126729 * pow(c[i]->color.red / 65535.0, 2.4) + 0.7151522 * pow(c[i]->color.green / 65535.0, 2.4)
+			+ 0.072175 * pow(c[i]->color.blue / 65535.0, 2.4);
+		if (y[i] < 0.022)
+			y[i] += pow(0.022 - y[i], 1.414);
+	}
+	diff = 114 * (y[1] > y[0] ? pow(y[1], 0.56) - pow(y[0], 0.57) : pow(y[0], 0.62) - pow(y[1], 0.65));
+	return diff > 10 ? diff - 2.7 : 0;
+}
+
+void
+legible(Clr *text, Clr *back)
+{
+	static Clr ends[2] = {
+		{ .color = { 0xffff, 0xffff, 0xffff, 0xffff } },
+		{ .color = { 0, 0, 0, 0xffff } },
+	};
+	Clr *fg = &scheme[SchemeNorm][ColFg], *bg = &scheme[SchemeNorm][ColBg], from, old = *back;
+	int i, dark;
+
+	if (contrast(text, back) >= 65)
+		return;
+	*text = contrast(fg, back) >= contrast(bg, back) ? *fg : *bg;
+	if (contrast(text, back) >= 65)
+		return;
+	dark = contrast(&ends[1], back) > contrast(&ends[0], back);
+	from = (brightness(fg) < brightness(bg)) == dark ? *fg : *bg;
+	for (i = 0; i <= 100 && contrast(text, back) < 65; i += 10)
+		mixcolor(text, &from, &ends[dark], i);
+	for (i = 5; i <= 100 && contrast(text, back) < 65; i += 5)
+		mixcolor(back, &old, &ends[!dark], i);
 }
 
 void
