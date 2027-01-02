@@ -45,7 +45,7 @@ save() {
 seconds() { printf '%d.%03d' $(($1 / 1000)) $(($1 % 1000)); }
 
 timing() {
-	printf '%s = { curve = "%s"; duration = %s; start = %s; end = %s; };\n' "$1" "$2" "$(seconds "$speed")" "$3" "$4"
+	printf '%s = { curve = "%s"; duration = %s; start = %s; end = %s; delay = %s; };\n' "$1" "$2" "$(seconds "$speed")" "$3" "$4" "$(seconds "${5:-0}")"
 }
 
 overshoot() {
@@ -118,17 +118,19 @@ shape() {
 }
 
 script() {
-	local trigger=$1 style=$2 way=$3 feel=$feel speed=$speed early late
+	local trigger=$1 style=$2 way=$3 wait=${4:-0} feel=$feel speed=$speed early late
 	early=$(blend) late=$early
-	[ "$style" = bounce ] && feel=spring speed=$((speed * 14 / 10)) early='cubic-bezier(0, 0.6, 0.2, 1)' late='cubic-bezier(0.8, 0, 0.9, 0.5)'
+	[ "$style" = bounce ] && feel=spring early='cubic-bezier(0, 0.6, 0.2, 1)' late='cubic-bezier(0.8, 0, 0.9, 0.5)'
+	[ "$style" != bounce ] || [ "$trigger" = close ] || speed=$((speed * 14 / 10))
 	case $trigger in
 	open) echo '{ triggers = [ "open", "show" ];' ;;
+	room) echo '{ triggers = [ "open", "show", "geometry" ];' ;;
 	close) echo '{ triggers = [ "close", "hide" ]; suppressions = [ "close" ];' ;;
 	*) printf '{ triggers = [ "%s" ];\n' "$trigger" ;;
 	esac
 	if [ "$way" = in ]; then
-		timing user-a "$(curve)" 1 0
-		timing user-f "$early" 1 0
+		timing user-a "$(curve)" 1 0 "$wait"
+		timing user-f "$early" 1 0 "$wait"
 	else
 		timing user-a "$(out_curve)" 0 1
 		timing user-f "$late" 0 1
@@ -167,6 +169,11 @@ motion() {
 }
 
 waiting() { printf '{ triggers = [ "open", "show" ]; opacity = 1; },\n'; }
+
+late() {
+	printf '{ triggers = [ "open", "show", "geometry" ]; blur-opacity = "opacity"; shadow-opacity = "opacity";\n'
+	printf 'opacity = { curve = "linear"; duration = 0.01; start = 0; end = 1; delay = %s; }; },\n' "$(seconds "$(room)")"
+}
 
 still() { printf '{ triggers = [ "geometry" ]; opacity = 1; },\n'; }
 
@@ -256,6 +263,7 @@ rules() {
 	motion 1 still
 	[ "$open" = off ] || motion 8 waiting
 	if [ "$open" = off ]; then motion 9 still; else motion 9 script geometry "$open" in; fi
+	if [ "$open" != off ]; then motion 10 script room "$open" in "$(room)"; elif [ "$(room)" = 0 ]; then motion 10 still; else motion 10 late; fi
 	case $tags in
 	off) for n in 2 3 4 5 6 7; do motion $n still; done ;;
 	slide-and-fade)
@@ -273,6 +281,28 @@ rules() {
 }
 
 animated() { if [ "$open" = off ]; then echo 0; else echo 1; fi; }
+
+closing() {
+	case $close:$move:$feel in
+	off:*) echo 0 ;;
+	*:bouncy | *:snappy) echo "$speed" ;;
+	bounce:glide:* | bounce:slide:* | *:even) echo $((speed * 9 / 10)) ;;
+	*:glide:* | *:slide:*) echo $((speed * 3 / 4)) ;;
+	*) echo "$speed" ;;
+	esac
+}
+
+leaving() { if [ "$tags" = off ]; then echo 0; else echo $((speed * 3 / 4)); fi; }
+
+room() {
+	case $move:$feel in
+	off:* | fade:* | grow:*) echo 0 ;;
+	bounce:* | *:bouncy | *:snappy) echo $((speed / 2)) ;;
+	*:smooth) echo $((speed * 6 / 10)) ;;
+	*:even) echo $((speed * 9 / 10)) ;;
+	*) echo $((speed * 3 / 4)) ;;
+	esac
+}
 
 idle() {
 	[ "$corners$open$close$move$tags$outline" = 0offoffoffoffsolid ] || return 1
@@ -429,7 +459,7 @@ apply() {
 	write || return 1
 	menus
 	pgrep -x dunst >/dev/null && dunstctl reload >/dev/null 2>&1
-	printf 'st.corners: %s\ndwm.animated: %s\n' "$corners" "$(animated)" | xrdb -merge
+	printf 'st.corners: %s\ndwm.animated: %s\ndwm.closetime: %s\ndwm.leavetime: %s\n' "$corners" "$(animated)" "$(closing)" "$(leaving)" | xrdb -merge
 	refresh_terminals
 	read -ra args <<< "$(ps -o args= -C picom | head -n 1)"
 	if [ ${#args[@]} -eq 0 ]; then
@@ -1639,7 +1669,7 @@ case ${1:-} in
 	menus
 	idle && exit 0
 	write || exit 1
-	printf 'st.corners: %s\ndwm.animated: %s\n' "$corners" "$(animated)" | xrdb -merge
+	printf 'st.corners: %s\ndwm.animated: %s\ndwm.closetime: %s\ndwm.leavetime: %s\n' "$corners" "$(animated)" "$(closing)" "$(leaving)" | xrdb -merge
 	printf '%s %s\n' --config "$OUT" ;;
 --menus)
 	menus

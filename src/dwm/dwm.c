@@ -90,7 +90,7 @@ enum { TagBack = 1, TagText = 2 };
 enum { AlertOff, AlertTag, AlertWindow, AlertBoth };
 enum { RightDefault, RightDots, RightLines, RightSpaces, RightBoxes, RightArrows };
 enum { SigTitle = 0, SigDivider = 31 };
-enum { MotionNormal, MotionNone, MotionShow, MotionNext, MotionPrev, MotionHide, MotionHideNext, MotionHidePrev, MotionWait, MotionOpen };
+enum { MotionNormal, MotionNone, MotionShow, MotionNext, MotionPrev, MotionHide, MotionHideNext, MotionHidePrev, MotionWait, MotionOpen, MotionRoom };
 enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMChangeState, WMLast }; /* default atoms */
 enum { ClkTagBar, ClkLtSymbol, ClkStatusText, ClkWinTitle,
        ClkClientWin, ClkRootWin, ClkLast }; /* clicks */
@@ -193,7 +193,7 @@ struct Monitor {
 	int litx, litw, fromx, fromw, sliding;
 	int parts[32], from[32];
 	double progress, lead, trail;
-	long long litstart, litframe;
+	long long litstart, litframe, closing;
 	const Layout *lt[2];
 };
 
@@ -223,6 +223,7 @@ static void centeredmaster(Monitor *m);
 static void checkotherwm(void);
 static void cleanup(void);
 static void cleanupmon(Monitor *mon);
+static int closedue(int left);
 static void clientmessage(XEvent *e);
 static void configure(Client *c);
 static void configurenotify(XEvent *e);
@@ -330,6 +331,7 @@ static void setlayout(const Arg *arg);
 static void shiftview(const Arg *arg);
 static void setmfact(const Arg *arg);
 static void setmotion(Client *c, int motion);
+static void settle(Monitor *m, int wait);
 static void setup(void);
 static void seturgent(Client *c, int urg);
 static void setalert(Client *c, int urg);
@@ -464,7 +466,7 @@ static Window root, wmcheckwin;
 static int previewhidden = 0;
 static int viewmotion = MotionShow;
 static Client *arriving = NULL, *measured = NULL;
-static int damagebase, animated;
+static int damagebase, animated, closetime, leavetime, moving;
 static Client *dragged;
 static unsigned int peekkey = 0;
 static int usetagicons = 0;
@@ -623,10 +625,13 @@ applysizehints(Client *c, int *x, int *y, int *w, int *h, int interact)
 void
 arrange(Monitor *m)
 {
-	if (m)
+	if (m) {
+		m->closing = 0;
 		showhide(m->stack);
-	else for (m = mons; m; m = m->next)
+	} else for (m = mons; m; m = m->next) {
+		m->closing = 0;
 		showhide(m->stack);
+	}
 	if (m) {
 		arrangemon(m);
 		restack(m);
@@ -804,6 +809,23 @@ cleanupmon(Monitor *mon)
 	XDestroyWindow(dpy, mon->tagwin);
 	free(mon->tagmap);
 	free(mon);
+}
+
+int
+closedue(int left)
+{
+	Monitor *m;
+	int wait;
+
+	for (m = mons; m; m = m->next) {
+		if (!m->closing)
+			continue;
+		if ((wait = m->closing - msec()) <= 0)
+			arrange(m);
+		else
+			left = left < 0 ? wait : MIN(left, wait);
+	}
+	return left;
 }
 
 void
@@ -2510,13 +2532,14 @@ release(Client *c)
 {
 	dropdamage(c);
 	c->waiting = 0;
-	viewmotion = MotionOpen;
 	arriving = c;
+	moving = 0;
 	arrange(c->mon);
 	arriving = NULL;
-	viewmotion = MotionShow;
-	if (ISVISIBLE(c))
+	if (ISVISIBLE(c)) {
+		setmotion(c, moving && !c->isfloating ? MotionRoom : MotionOpen);
 		XMoveWindow(dpy, c->win, c->x, c->y);
+	}
 	XSync(dpy, False);
 }
 
@@ -2623,12 +2646,14 @@ resizeclient(Client *c, int x, int y, int w, int h)
 
 	if (measured && c != measured)
 		return;
+	if (c != arriving && (x != c->x || y != c->y || w != c->w || h != c->h))
+		moving = 1;
 	c->oldx = c->x; c->x = wc.x = x;
 	c->oldy = c->y; c->y = wc.y = y;
 	c->oldw = c->w; c->w = wc.width = w;
 	c->oldh = c->h; c->h = wc.height = h;
 	wc.border_width = c->bw;
-	if (c->waiting || c == measured)
+	if (c->waiting || c == measured || c == arriving)
 		wc.x += 2 * sw;
 	XConfigureWindow(dpy, c->win, CWX|CWY|CWWidth|CWHeight|CWBorderWidth, &wc);
 	configure(c);
@@ -2774,7 +2799,7 @@ run(void)
 		}
 		if (!running || !(left = releasedue()))
 			continue;
-		left = idlepointer(nextframe(left));
+		left = idlepointer(nextframe(closedue(left)));
 		if (!XPending(dpy) && poll(&pfd, 1, left) > 0 && pfd.revents & (POLLERR|POLLHUP))
 			break;
 	}
@@ -2969,6 +2994,19 @@ setmotion(Client *c, int motion)
 }
 
 void
+settle(Monitor *m, int wait)
+{
+	if (wait && m->lt[m->sellt]->arrange && XGetSelectionOwner(dpy, compositoratom) != None)
+		m->closing = msec() + wait;
+	if (!m->closing) {
+		arrange(m);
+		return;
+	}
+	showhide(m->stack);
+	restack(m);
+}
+
+void
 setup(void)
 {
 	int i;
@@ -3109,10 +3147,11 @@ showhide(Client *c)
 	}
 	if (ISVISIBLE(c)) {
 		/* show clients top down */
-		setmotion(c, c->shown ? MotionNormal : viewmotion);
-		c->shown = 1;
-		if (c != arriving)
+		if (c != arriving) {
+			setmotion(c, c->shown ? MotionNormal : viewmotion);
 			XMoveWindow(dpy, c->win, c->x, c->y);
+		}
+		c->shown = 1;
 		if ((!c->mon->lt[c->mon->sellt]->arrange || c->isfloating) && !c->isfullscreen)
 			resize(c, c->x, c->y, c->w, c->h, 0);
 		showhide(c->snext);
@@ -3172,10 +3211,12 @@ spawn(const Arg *arg)
 void
 tag(const Arg *arg)
 {
-	if (selmon->sel && arg->ui & TAGMASK) {
-		selmon->sel->tags = arg->ui & TAGMASK;
+	Client *c = selmon->sel;
+
+	if (c && arg->ui & TAGMASK) {
+		c->tags = arg->ui & TAGMASK;
 		focus(NULL);
-		arrange(selmon);
+		settle(selmon, ISVISIBLE(c) || c->isfloating ? 0 : leavetime);
 	}
 }
 
@@ -3268,15 +3309,16 @@ togglefloating(const Arg *arg)
 void
 toggletag(const Arg *arg)
 {
+	Client *c = selmon->sel;
 	unsigned int newtags;
 
-	if (!selmon->sel)
+	if (!c)
 		return;
-	newtags = selmon->sel->tags ^ (arg->ui & TAGMASK);
+	newtags = c->tags ^ (arg->ui & TAGMASK);
 	if (newtags) {
-		selmon->sel->tags = newtags;
+		c->tags = newtags;
 		focus(NULL);
-		arrange(selmon);
+		settle(selmon, ISVISIBLE(c) || c->isfloating ? 0 : leavetime);
 	}
 }
 
@@ -3312,6 +3354,7 @@ unmanage(Client *c, int destroyed)
 {
 	Monitor *m = c->mon;
 	XWindowChanges wc;
+	int wait = !c->isfloating && !c->waiting && ISVISIBLE(c);
 
 	dropdamage(c);
 	detach(c);
@@ -3331,7 +3374,7 @@ unmanage(Client *c, int destroyed)
 	free(c);
 	focus(NULL);
 	updateclientlist();
-	arrange(m);
+	settle(m, wait ? closetime : 0);
 }
 
 void
@@ -4184,6 +4227,8 @@ loadxrdb(void)
 				memcpy(xrdbcolors[i].dst, v.addr, 8);
 		}
 		animated = resourcenumber(db, "dwm.animated", 0, 0, 1);
+		closetime = resourcenumber(db, "dwm.closetime", 0, 0, 5000);
+		leavetime = resourcenumber(db, "dwm.leavetime", 0, 0, 5000);
 		glow = resourcenumber(db, "dwm.glow", 0, 0, 1);
 		gaps = resourcenumber(db, "dwm.gaps", gappx, 0, 100);
 		border = resourcenumber(db, "dwm.border", borderpx, 0, 50);
