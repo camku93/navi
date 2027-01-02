@@ -76,6 +76,8 @@ monitor() {
 	several && navi-monitors | cut -f1 | grep -qxF -- "$m" && echo "$m" || echo all
 }
 
+monitor_picked() { [ "$(monitor)" != all ] || grep -qxF all "$monitorfile" 2>/dev/null; }
+
 area_label() {
 	case $1 in
 	window) echo Window ;;
@@ -394,7 +396,7 @@ checklist() {
 		case ${acts[$pick]} in
 		start)
 			if grep -qxF -f <(printf '%s\n' "${items[@]}") "$saved"; then
-				if ticked Screen && [ "$(area)" = full ] && several; then pick_monitor || continue; fi
+				if ticked Screen && [ "$(area)" = full ] && several && ! monitor_picked; then pick_monitor || continue; fi
 				menu_close
 				start
 				return
