@@ -13,7 +13,7 @@ Navi is built around the suckless tools dwm, st and slock, along with dwmblocks,
 - **Keyboard driven.** Everything in Navi is configured so your hands never have to leave the keyboard if you don't want them to.
 - **Minimalism.** Every program that Navi comes with is lightweight and highly customizable, most of which are terminal-based programs. This works on the same keyboard-driven principles of this system. Navi is free of any and all soydevry!
 - **Modularity.** Every part of Navi is its own small program, so if you don't like how something works, you can change it or swap it out without breaking the rest of your system.
-- **Free software.** Navi only ships with free software.
+- **Free software.** Navi only ships with software that respects the freedom of users. Meaning no proprietary junk or spyware is included.
 
 This system also comes with two guides, the document you're reading right now and a simple keybinds guide. This one basically covers the whole system. The keybind guide is just a cheatsheet, every key Navi has on a few pages, for when you need to look one up quickly. Super+F1 opens this guide at any time, and Super+Shift+F1 opens the keybinds.
 
@@ -266,7 +266,7 @@ Two programs you get with Navi are also their own projects:
 - F1 – lf's manual
 - q – Quit
 
-To change the wallpaper, select an image in lf and press b, or run `setbg image.jpg`. Navi's own wallpaper is in `~/Pictures/Wallpapers`.
+To change the wallpaper, select an image in lf and press b, or run `setbg image.jpg`. Navi's own wallpaper is in `~/Pictures/Wallpapers`. For setting a folder to present your images as a slideshow, see [Appearance](#appearance).
 
 Navi's lf keys and settings are in `~/.config/lf/lfrc`.
 
@@ -298,9 +298,25 @@ You can change Navi's color scheme with Super+Shift+F7, which will affect the ba
 
 You can also modify or make your own theme. Just copy one from `~/.local/share/navi/themes` into `~/.config/navi/themes` under a new name, then change its colors. `man navi-theme` explains the file.
 
+## Appearance
+
+Super+Shift+F4 opens the Appearance menu, where you can change how Navi looks without having to edit any config files.
+
+- **Bar:** how your tags look, which modules show up and where they go, the clock, the height and the background.
+- **Windows:** gaps, terminal padding, rounded corners, borders and glow.
+- **Animations:** how windows open, close and move, and what happens when you switch tags. Menus and notifications can have their own, and a tag or window can bounce when a program wants your attention.
+- **Fonts:** the fonts and text sizes for the bar, menus, terminal and programs.
+- **Cursor:** its style, color and size. It can also follow your theme's color.
+- **Wallpaper:** turns a folder of pictures into a slideshow that fades from one to the next. You can pick the folder, how often it changes and how long the fade takes.
+- **Reset:** puts everything back to Navi's defaults.
+
+Where a menu asks for a number, you can pick one from the list or type your own.
+
+Your choices are saved in `~/.config/navi/appearance`. The menu itself is a script, `~/.local/bin/navi-appearance`, so if you want to add your own options or change the ones it has, that's where you do it.
+
 ## Fonts
 
-The bar's font is `fonts` in `~/.local/src/dwm/config.h`, and the bar blocks use it too. The terminal's is the `st.font` line in `~/.Xresources`. Menus are in `~/.config/rofi`, popups in `~/.config/dunst/dunstrc`, and the lock screen in `~/.local/src/slock/config.h`. Use a Nerd Font. To find a font's exact name, run `fc-list : family`.
+The bar's font is `fonts` in `~/.local/src/dwm/config.h`, and the bar blocks use it too. The terminal's is the `st.font` line in `~/.Xresources`. Menus are in `~/.config/rofi`, popups in `~/.config/dunst/dunstrc`, and the lock screen in `~/.local/src/slock/config.h`. Use a Nerd Font. To find a font's exact name, run `fc-list : family`. Or if you prefer, an easier way to set your fonts is through the Appearance menu (Super+Shift+F4).
 
 ## Dark and light modes
 
