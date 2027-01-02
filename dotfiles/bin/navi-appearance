@@ -11,9 +11,9 @@ MENU_FONTS="$HOME/.config/navi/fonts/fonts.conf"
 MENU_LINES=11
 MENU_ICONS=1em
 POINTERS="$HOME/.cache/navi-cursors"
-KEYS=(corners open close move tags highlight rofi notes alert bounce feel speed gaps border outline glow_size glow_strength glow_color padding bar_tags bar_selected bar_sort bar_right bar_labels bar_clock bar_space bar_tagplace bar_layout bar_left bar_middle bar_hidden bar_extra bar_plain bar_order bar_city bar_degrees bar_weather bar_coins bar_money bar_height bar_text bar_gap font_bar font_terminal font_programs text_menus text_terminal text_programs cursor_style cursor_color cursor_size cursor_hide wall_show wall_folder wall_every wall_order wall_fade)
+KEYS=(corners open close move tags highlight rofi notes alert bounce feel speed gaps border outline glow_size glow_strength glow_color padding bar_tags bar_selected bar_sort bar_right bar_labels bar_clock bar_space bar_tagplace bar_layout bar_left bar_middle bar_hidden bar_extra bar_plain bar_order bar_before bar_city bar_degrees bar_weather bar_coins bar_money bar_height bar_text bar_gap font_bar font_terminal font_programs text_menus text_terminal text_programs cursor_style cursor_color cursor_size cursor_hide wall_show wall_folder wall_every wall_order wall_fade)
 
-defaults() { corners=0 open=off close=off move=off tags=off highlight=instant rofi=same notes=same alert=off bounce=light feel=smooth speed=300 gaps=default border=default outline=solid glow_size=24 glow_strength=100 glow_color=accent padding=default bar_tags=numbers bar_selected=block bar_sort=with-icons bar_right=default bar_labels='music cpu memory disk mail' bar_clock=time bar_space=filled bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk' bar_extra='' bar_plain='' bar_order='' bar_city='' bar_degrees=auto bar_weather=now bar_coins=bitcoin bar_money=usd bar_height=100 bar_text=100 bar_gap=default font_bar=default font_terminal=default font_programs=default text_menus=100 text_terminal=100 text_programs=100 cursor_style=Adwaita cursor_color=default cursor_size=100 cursor_hide=0 wall_show=off wall_folder="$HOME/Pictures/Wallpapers" wall_every=5 wall_order=shuffle wall_fade=1.5; }
+defaults() { corners=0 open=off close=off move=off tags=off highlight=instant rofi=same notes=same alert=off bounce=light feel=smooth speed=300 gaps=default border=default outline=solid glow_size=24 glow_strength=100 glow_color=accent padding=default bar_tags=numbers bar_selected=block bar_sort=with-icons bar_right=default bar_labels='music cpu memory disk mail' bar_clock=time bar_space=filled bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk' bar_extra='' bar_plain='' bar_order='' bar_before='' bar_city='' bar_degrees=auto bar_weather=now bar_coins=bitcoin bar_money=usd bar_height=100 bar_text=100 bar_gap=default font_bar=default font_terminal=default font_programs=default text_menus=100 text_terminal=100 text_programs=100 cursor_style=Adwaita cursor_color=default cursor_size=100 cursor_hide=0 wall_show=off wall_folder="$HOME/Pictures/Wallpapers" wall_every=5 wall_order=shuffle wall_fade=1.5; }
 
 LABELED="music cpu memory disk system-updates mail network volume battery"
 EXTRAS="tasks news crypto traffic location keyboard radar moon weather"
@@ -1325,8 +1325,30 @@ animations_menu() {
 
 ITEM_NAMES=([0]="Window title" [11]=Music [23]=Torrents [18]=CPU [24]=Memory [25]=Disk [21]="Do not disturb" [17]="Navi updates" [19]="System updates" [12]=Mail [26]="Background tasks" [6]=News [8]="Crypto prices" [7]="Network traffic" [27]=Location [30]="Keyboard layout" [13]="Rain radar" [9]="Moon phase" [5]=Weather [20]=Bluetooth [4]=Network [10]=Volume [3]=Battery [1]=Clock [15]=Help [16]=Power)
 
+shown_modules() {
+	local i
+	[ "$bar_tagplace" = hidden ] || echo tags
+	[ "$bar_layout" = off ] || echo layout
+	for i in "${ITEMS[@]}"; do [ "$(item_place "${i%:*}")" = hidden ] || echo "${i%:*}"; done
+}
+
+bring_back() {
+	[ -n "$bar_before" ] || bar_before='filled|left|on|window-title||cpu memory disk|'
+	IFS='|' read -r bar_space bar_tagplace bar_layout bar_left bar_middle bar_hidden bar_extra <<< "$bar_before"
+	bar_before=
+}
+
+place_module() {
+	if [ "$(shown_modules)" = "$1" ] && { [ -n "$bar_before" ] || [ "$2" = hidden ]; }; then
+		bring_back
+		[ "$(item_place "$1")" = "$2" ] && return
+	fi
+	place_item "$1" "$2"
+}
+
 show_alone() {
 	local i
+	[ "$(shown_modules | wc -l)" -gt 1 ] && bar_before="$bar_space|$bar_tagplace|$bar_layout|$bar_left|$bar_middle|$bar_hidden|$bar_extra"
 	bar_tagplace=hidden bar_layout=off bar_space=short bar_left='' bar_middle=$1 bar_hidden=
 	for i in "${ITEMS[@]}"; do
 		i=${i%:*}
@@ -1428,7 +1450,7 @@ module_menu() {
 		fi
 		if [ "$at" -ge "$moves" ]; then
 			v=${places[at - moves]}
-			if [ "$v" = alone ]; then show_alone "$1"; else place_item "$1" "$v"; fi
+			if [ "$v" = alone ]; then show_alone "$1"; else place_module "$1" "$v"; fi
 			save
 			apply_bar
 			return
@@ -1462,7 +1484,7 @@ modules_menu() {
 		0) v=$(pick "$bar_tagplace" "Tags" left middle right hidden) || continue; bar_tagplace=$v ;;
 		1) v=$(pick "$bar_layout" "Layout icon" "on|Next to the tags" off) || continue; bar_layout=$v ;;
 		$((${#names[@]} + 2)))
-			bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk' bar_extra='' bar_order=''
+			bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk' bar_extra='' bar_order='' bar_before=''
 			[ "$bar_space" = short ] && bar_space=filled ;;
 		*)
 			name=${names[at - 2]}

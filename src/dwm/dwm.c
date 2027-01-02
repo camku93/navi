@@ -2362,12 +2362,13 @@ barspots(Monitor *m)
 	int lo, hi, mid, w, pad, core, block, place = m->sel ? placeof(SigTitle) : PlaceOff;
 	int group = tagplace == PlaceOff ? PlaceLeft : tagplace;
 	int full = m->ww - 2 * BARPAD, mw = sides[PlaceMiddle].w, tw = 0;
+	int empty = barspace && !layouticon && place == PlaceOff && !(sides[PlaceLeft].w + mw + sides[PlaceRight].w);
 	Spots at = { .inside = PlaceOff };
 	Client *c;
 
 	for (c = m->clients; c; c = c->next)
 		occ |= c->tags;
-	for (i = 0; i < LENGTH(tags) && tagplace != PlaceOff; i++)
+	for (i = 0; i < LENGTH(tags) && (tagplace != PlaceOff || empty); i++)
 		if (tagshown(m, occ, i))
 			at.tagw += tagwidth(m, i);
 	at.ltw = layouticon ? ltwidth(m) : tagmark == MarkArrow && at.tagw ? bh / 2 : 0;
