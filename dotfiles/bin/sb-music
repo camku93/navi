@@ -30,4 +30,4 @@ song=$(mpc current -f "$tags")
 [ ${#song} -gt $max ] && song="${song:0:$((max - 1))}…"
 while [ "$(printf %s "$song" | wc -c)" -gt $bytes ]; do song="${song%??}…"; done
 
-bar_block "$icon" "$song"
+bar_block "$icon" "$(bar_number "$song")"

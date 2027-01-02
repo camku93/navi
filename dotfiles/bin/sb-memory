@@ -14,4 +14,4 @@ esac
 
 used=$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (t) print int(100 * (t - a) / t + 0.5) }' /proc/meminfo)
 
-bar_block "$(printf '\363\260\215\233')" "$used%"
+bar_block "$(printf '\363\260\215\233')" "$(bar_number "$used%")"

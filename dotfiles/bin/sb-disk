@@ -12,4 +12,4 @@ case $BLOCK_BUTTON in
 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
 esac
 
-bar_block "$(printf '\363\260\213\212')" "$(df --output=pcent / | sed -n '2s/ //gp')"
+bar_block "$(printf '\363\260\213\212')" "$(bar_number "$(df --output=pcent / | sed -n '2s/ //gp')")"

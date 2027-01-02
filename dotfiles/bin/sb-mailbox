@@ -77,5 +77,5 @@ unread=$(find "$mailroot"/*/INBOX/new -type f 2>/dev/null | wc -l)
 if [ "$unread" = "0" ]; then
 	bar_button "$icon_mail"
 else
-	bar_button "$icon_mail" "$unread"
+	bar_button "$icon_mail" "$(bar_number "$unread")"
 fi

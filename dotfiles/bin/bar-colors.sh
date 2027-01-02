@@ -6,13 +6,14 @@ BAR_TEXT=${navi_text:-#e8eaf0}
 BAR_ACCENT=${navi_accent:-#b8567f}
 BAR_MUTED=${navi_muted:-#4d2735}
 
-BAR_STYLE=default BAR_NUMBERS=off BAR_CLOCK=time BAR_HIDDEN='cpu memory disk' BAR_PLACED=''
+BAR_STYLE=default BAR_LABELS='music cpu memory disk mail' BAR_CLOCK=time BAR_HIDDEN='cpu memory disk' BAR_PLACED=''
 if [ -f "$HOME/.config/navi/appearance" ]; then
 	while IFS='=' read -r bar_key bar_value; do
 		bar_value=${bar_value#\'} bar_value=${bar_value%\'}
 		case $bar_key in
 			bar_right) BAR_STYLE=$bar_value ;;
-			bar_numbers) BAR_NUMBERS=$bar_value ;;
+			bar_numbers) [ "$bar_value" = on ] && BAR_LABELS='music cpu memory disk system-updates mail network volume battery' ;;
+			bar_labels) BAR_LABELS=$bar_value ;;
 			bar_clock) BAR_CLOCK=$bar_value ;;
 			bar_left | bar_middle) BAR_PLACED="$BAR_PLACED $bar_value" ;;
 			bar_hidden) BAR_HIDDEN=$bar_value ;;
@@ -37,6 +38,7 @@ case ${0##*/} in
 	*) bar_name=${0##*/sb-} ;;
 esac
 [ "$BAR_STYLE" = default ] && bar_placed "$bar_name" && BAR_STYLE=dots
+case " $BAR_LABELS " in *" $bar_name "*) BAR_NUMBERS=on ;; *) BAR_NUMBERS=off ;; esac
 
 bar_hidden() {
 	case " $BAR_HIDDEN " in *" $1 "*) return 0 ;; esac

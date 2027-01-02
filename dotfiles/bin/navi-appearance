@@ -11,13 +11,16 @@ MENU_FONTS="$HOME/.config/navi/fonts/fonts.conf"
 MENU_LINES=11
 MENU_ICONS=1em
 POINTERS="$HOME/.cache/navi-cursors"
-KEYS=(corners open close move tags highlight rofi notes alert bounce feel speed gaps border outline glow_size glow_strength glow_color padding bar_tags bar_selected bar_sort bar_right bar_numbers bar_clock bar_space bar_tagplace bar_layout bar_left bar_middle bar_hidden bar_height bar_text bar_gap font_bar font_terminal font_programs text_menus text_terminal text_programs cursor_style cursor_color cursor_size cursor_hide wall_show wall_folder wall_every wall_order wall_fade)
+KEYS=(corners open close move tags highlight rofi notes alert bounce feel speed gaps border outline glow_size glow_strength glow_color padding bar_tags bar_selected bar_sort bar_right bar_labels bar_clock bar_space bar_tagplace bar_layout bar_left bar_middle bar_hidden bar_height bar_text bar_gap font_bar font_terminal font_programs text_menus text_terminal text_programs cursor_style cursor_color cursor_size cursor_hide wall_show wall_folder wall_every wall_order wall_fade)
 
-defaults() { corners=0 open=off close=off move=off tags=off highlight=instant rofi=same notes=same alert=off bounce=light feel=smooth speed=300 gaps=default border=default outline=solid glow_size=24 glow_strength=100 glow_color=accent padding=default bar_tags=numbers bar_selected=block bar_sort=with-icons bar_right=default bar_numbers=off bar_clock=time bar_space=filled bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk' bar_height=100 bar_text=100 bar_gap=default font_bar=default font_terminal=default font_programs=default text_menus=100 text_terminal=100 text_programs=100 cursor_style=Adwaita cursor_color=default cursor_size=100 cursor_hide=0 wall_show=off wall_folder="$HOME/Pictures/Wallpapers" wall_every=5 wall_order=shuffle wall_fade=1.5; }
+defaults() { corners=0 open=off close=off move=off tags=off highlight=instant rofi=same notes=same alert=off bounce=light feel=smooth speed=300 gaps=default border=default outline=solid glow_size=24 glow_strength=100 glow_color=accent padding=default bar_tags=numbers bar_selected=block bar_sort=with-icons bar_right=default bar_labels='music cpu memory disk mail' bar_clock=time bar_space=filled bar_tagplace=left bar_layout=on bar_left=window-title bar_middle='' bar_hidden='cpu memory disk' bar_height=100 bar_text=100 bar_gap=default font_bar=default font_terminal=default font_programs=default text_menus=100 text_terminal=100 text_programs=100 cursor_style=Adwaita cursor_color=default cursor_size=100 cursor_hide=0 wall_show=off wall_folder="$HOME/Pictures/Wallpapers" wall_every=5 wall_order=shuffle wall_fade=1.5; }
+
+LABELED="music cpu memory disk system-updates mail network volume battery"
 
 defaults
 # shellcheck disable=SC1090
 [ -f "$STATE" ] && . "$STATE"
+[ "${bar_numbers:-off}" = on ] && bar_labels=$LABELED
 [[ $corners =~ ^[0-9]{1,2}$ ]] || corners=0
 [[ $speed =~ ^[0-9]{2,4}$ ]] || speed=300
 [[ $glow_size =~ ^[0-9]{1,2}$ ]] || glow_size=24
@@ -26,7 +29,7 @@ defaults
 [[ $cursor_hide =~ ^[0-9]{1,3}$ ]] || cursor_hide=0
 [[ $wall_every =~ ^[1-9][0-9]{0,3}$ ]] || wall_every=5
 [[ $wall_fade =~ ^[0-9]{1,2}(\.[0-9]{1,2})?$ ]] || wall_fade=1.5
-drawn="$bar_right $bar_numbers $bar_clock $bar_left $bar_middle $bar_hidden"
+drawn="$bar_right $bar_labels $bar_clock $bar_left $bar_middle $bar_hidden"
 
 save() {
 	local k v
@@ -492,7 +495,7 @@ place_item() {
 }
 
 refresh_blocks() {
-	local now="$bar_right $bar_numbers $bar_clock $bar_left $bar_middle $bar_hidden"
+	local now="$bar_right $bar_labels $bar_clock $bar_left $bar_middle $bar_hidden"
 	[ "$now" = "$drawn" ] && return
 	drawn=$now
 	pgrep -x dwmblocks >/dev/null || return 0
@@ -1238,7 +1241,7 @@ modules_menu() {
 			for i in "${ITEMS[@]}"; do
 				row "${ITEM_NAMES[${i#*:}]}" "$(label "$(item_place "${i%:*}")")"
 			done
-			echo "Put everything back"
+			echo "Restore to default"
 		} | columns | menu_ask "Modules" "$at") || return
 		[[ $at =~ ^[0-9]+$ ]] || { at=0; continue; }
 		case $at in
@@ -1257,6 +1260,57 @@ modules_menu() {
 	done
 }
 
+labels_now() {
+	case $bar_labels in
+	"$LABELED") echo On ;;
+	'') echo Off ;;
+	'music cpu memory disk mail') echo Default ;;
+	*) echo Mixed ;;
+	esac
+}
+
+set_label() {
+	local i new=
+	for i in $LABELED; do
+		if [ "$i" = "$1" ]; then
+			[[ " $bar_labels " == *" $i "* ]] && continue
+		else
+			[[ " $bar_labels " == *" $i "* ]] || continue
+		fi
+		new="${new:+$new }$i"
+	done
+	bar_labels=$new
+}
+
+labels_menu() {
+	local at=0 i v names
+	read -ra names <<< "$LABELED"
+	while :; do
+		at=$({
+			row "All modules" "$(labels_now)"
+			for i in "${ITEMS[@]}"; do
+				[[ " $LABELED " == *" ${i%:*} "* ]] || continue
+				v=Off
+				[[ " $bar_labels " == *" ${i%:*} "* ]] && v=On
+				row "${ITEM_NAMES[${i#*:}]}" "$v"
+			done
+		} | columns | menu_ask "Module labels" "$at") || return
+		[[ $at =~ ^[0-9]+$ ]] || { at=0; continue; }
+		if [ "$at" = 0 ]; then
+			v=$(pick "$(labels_now | tr '[:upper:]' '[:lower:]')" "All modules" on "off|Icons only" "default|Navi's own look") || continue
+			case $v in
+			on) bar_labels=$LABELED ;;
+			off) bar_labels= ;;
+			default) bar_labels='music cpu memory disk mail' ;;
+			esac
+		else
+			set_label "${names[at - 1]}"
+		fi
+		save
+		apply_bar
+	done
+}
+
 bar_menu() {
 	local at=0 v
 	while :; do
@@ -1264,11 +1318,12 @@ bar_menu() {
 			row "Tag labels" "$(label "$(shown_tags)")"
 			row "Tag style" "$(label "$bar_selected")"
 			row "Modules" "$(dim "Clock, music, volume and the rest")"
-			row "Module labels" "$(label "$bar_numbers")"
+			row "Module labels" "$(labels_now)"
 			row "Module style" "$(label "$bar_right")"
 			row "Clock" "$(label "$bar_clock")"
 			row "Background" "$(label "$bar_space")"
-			row "Height" "$bar_height%"
+			row "Size" "$bar_text%"
+			row "Height only" "$bar_height%"
 			row "Floating margin" "$(amount "$bar_gap" " px")"
 			row "Open programs by tag" "$(label "$bar_sort")"
 		} | columns | menu_ask "Bar" "$at") || return
@@ -1276,13 +1331,14 @@ bar_menu() {
 		0) v=$(pick "$(shown_tags)" "Tag labels" "numbers|1 2 3" "icons|A picture for each tag" "number-and-icon|Both together" "roman-numerals|I II III" "dots|A dot for each tag" "filled-and-hollow-dots|Filled when a tag has windows" "stretched-dot|The selected dot is longer") && set_tags "$v" ;;
 		1) v=$(pick "$bar_selected" "Tag style" block rounded arrows outline line-under line-on-top color-only) && bar_selected=$v ;;
 		2) modules_menu; continue ;;
-		3) v=$(pick "$bar_numbers" "Module labels" "on|Volume and battery level, network name" "off|Icons only") && bar_numbers=$v ;;
+		3) labels_menu; continue ;;
 		4) v=$(pick "$bar_right" "Module style" "default|Navi's own look" "dots|A dot between modules" "lines|A line between modules" "spaces|Only space between modules" "colored-boxes|Boxes in your theme's colors" "arrows|Arrow shapes in your theme's colors") && bar_right=$v ;;
 		5) v=$(pick "$bar_clock" "Clock" time date-and-time) && bar_clock=$v ;;
 		6) v=$(pick "$bar_space" "Background" "filled|One bar from end to end" "gone|Empty parts disappear" "short|Everything together in the center") && bar_space=$v ;;
-		7) v=$(number "Height" % 50 400 "$bar_height" 70:"Very small" 85:Small 100:Normal 125:Big 150:"Very big" 200:Huge) && bar_height=$v ;;
-		8) v=$(number "Floating margin" " px" 0 100 "$bar_gap" "${SPACES[@]}") && bar_gap=$v ;;
-		9) v=$(pick "$bar_sort" "Open programs by tag" "with-icons|Only when your tags show icons" "always|With any tag labels" "never|Programs open on the tag you're on") && bar_sort=$v ;;
+		7) v=$(number "Size" % 50 300 "$bar_text" "${TEXT[@]}") && bar_text=$v ;;
+		8) v=$(number "Height only" % 50 400 "$bar_height" 70:"Very small" 85:Small 100:Normal 125:Big 150:"Very big" 200:Huge) && bar_height=$v ;;
+		9) v=$(number "Floating margin" " px" 0 100 "$bar_gap" "${SPACES[@]}") && bar_gap=$v ;;
+		10) v=$(pick "$bar_sort" "Open programs by tag" "with-icons|Only when your tags show icons" "always|With any tag labels" "never|Programs open on the tag you're on") && bar_sort=$v ;;
 		*) at=0 v= ;;
 		esac
 		[ -n "$v" ] || continue
