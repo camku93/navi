@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. ~/.local/bin/bar-colors.sh
+
+bar_shown || exit 0
+
+case $BLOCK_BUTTON in
+	1) setsid -f keyboard-layout >/dev/null 2>&1 ;;
+	3) bar_tell "Keyboard layout" "- Shows the layout you're using
+- Click to change it" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+layout=$(setxkbmap -query | awk '$1 == "layout:" { sub(/,.*/, "", $2); print toupper($2) }')
+
+bar_button "$(printf '\363\260\214\214')" "$(bar_number "$layout")"

@@ -1,0 +1,243 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. ~/.local/bin/bar-colors.sh
+
+conf="$HOME/.config/navi/radar"
+picture="$HOME/.cache/navi/radar.gif"
+tab=$(printf '\t')
+
+areas() {
+	cat <<'EOF'
+CONUS	All of the United States
+NORTHEAST	Northeast US
+SOUTHEAST	Southeast US
+CENTGRLAKES	Great Lakes
+UPPERMISSVLY	Upper Mississippi Valley
+SOUTHMISSVLY	Lower Mississippi Valley
+SOUTHPLAINS	Southern Plains
+NORTHROCKIES	Northern Rockies
+SOUTHROCKIES	Southern Rockies
+PACNORTHWEST	Pacific Northwest
+PACSOUTHWEST	Pacific Southwest
+ALASKA	Alaska
+HAWAII	Hawaii
+CARIB	Caribbean
+KABR	Aberdeen, SD
+KENX	Albany, NY
+KABX	Albuquerque, NM
+KAMA	Amarillo, TX
+KFFC	Atlanta, GA
+KBBX	Beale AFB, CA
+PABC	Bethel, AK
+KBLX	Billings, MT
+KBGM	Binghamton, NY
+KBMX	Birmingham, AL
+KBIS	Bismarck, ND
+KCBX	Boise, ID
+KBOX	Boston, MA
+KBRO	Brownsville, TX
+KBUF	Buffalo, NY
+KCXX	Burlington, VT
+KFDX	Cannon AFB, NM
+KCBW	Caribou, ME
+KICX	Cedar City, UT
+KGRK	Central Texas
+KCLX	Charleston, SC
+KRLX	Charleston, WV
+KCYS	Cheyenne, WY
+KLOT	Chicago, IL
+KILN	Cincinnati, OH
+KCLE	Cleveland, OH
+KCAE	Columbia, SC
+KGWX	Columbus AFB, MS
+KCRP	Corpus Christi, TX
+KFWS	Dallas, TX
+KFTG	Denver, CO
+KDMX	Des Moines, IA
+KDTX	Detroit, MI
+KDDC	Dodge City, KS
+KDOX	Dover AFB, DE
+KDLH	Duluth, MN
+KDYX	Dyess AFB, TX
+KEYX	Edwards AFB, CA
+KEVX	Eglin AFB, FL
+KEPZ	El Paso, TX
+KLRX	Elko, NV
+KBHX	Eureka, CA
+KVWX	Evansville, IN
+PAPD	Fairbanks, AK
+KMVX	Fargo, ND
+KFSX	Flagstaff, AZ
+KHPX	Fort Campbell, KY
+KTYX	Fort Drum, NY
+KPOE	Fort Polk, LA
+KEOX	Fort Rucker, AL
+KSRX	Fort Smith, AR
+KFDR	Frederick, OK
+KAPX	Gaylord, MI
+KGGW	Glasgow, MT
+KGLD	Goodland, KS
+KGJX	Grand Junction, CO
+KGRR	Grand Rapids, MI
+KTFX	Great Falls, MT
+KGRB	Green Bay, WI
+KGSP	Greenville, SC
+PGUA	Guam
+KUEX	Hastings, NE
+KHDX	Holloman AFB, NM
+KHGX	Houston, TX
+KHTX	Huntsville, AL
+KIND	Indianapolis, IN
+KJKL	Jackson, KY
+KDGX	Jackson, MS
+KJAX	Jacksonville, FL
+PHKI	Kauai, HI
+PAHG	Kenai, AK
+KBYX	Key West, FL
+PAKC	King Salmon, AK
+KMRX	Knoxville, TN
+PHKM	Kohala, HI
+KARX	La Crosse, WI
+KLCH	Lake Charles, LA
+KESX	Las Vegas, NV
+KDFX	Laughlin AFB, TX
+KILX	Lincoln, IL
+KLZK	Little Rock, AR
+KVTX	Los Angeles, CA
+KLVX	Louisville, KY
+KLBB	Lubbock, TX
+KMQT	Marquette, MI
+KMXX	Maxwell AFB, AL
+KMAX	Medford, OR
+KMLB	Melbourne, FL
+KNQA	Memphis, TN
+KAMX	Miami, FL
+PAIH	Middleton Island, AK
+KMAF	Midland, TX
+KMKX	Milwaukee, WI
+KMPX	Minneapolis, MN
+KMBX	Minot AFB, ND
+KMSX	Missoula, MT
+KMOB	Mobile, AL
+PHMO	Molokai, HI
+KVAX	Moody AFB, GA
+KMHX	Morehead City, NC
+KOHX	Nashville, TN
+KLIX	New Orleans, LA
+KOKX	New York City, NY
+PAEC	Nome, AK
+KTLX	Norman, OK
+KLNX	North Platte, NE
+KIWX	Northern Indiana
+KOAX	Omaha, NE
+KPAH	Paducah, KY
+KPDT	Pendleton, OR
+KDIX	Philadelphia, PA
+KIWA	Phoenix, AZ
+KPBZ	Pittsburgh, PA
+KEAX	Pleasant Hill, MO
+KSFX	Pocatello, ID
+KGYX	Portland, ME
+KRTX	Portland, OR
+KPUX	Pueblo, CO
+KDVN	Quad Cities, IA
+KRAX	Raleigh, NC
+KUDX	Rapid City, SD
+KRGX	Reno, NV
+KRIW	Riverton, WY
+KFCX	Roanoke, VA
+KJGX	Robins AFB, GA
+KDAX	Sacramento, CA
+KMTX	Salt Lake City, UT
+KSJT	San Angelo, TX
+KEWX	San Antonio, TX
+KNKX	San Diego, CA
+KMUX	San Francisco, CA
+KHNX	San Joaquin Valley, CA
+TJUA	San Juan, PR
+KSOX	Santa Ana Mountains, CA
+KATX	Seattle, WA
+KSHV	Shreveport, LA
+KFSD	Sioux Falls, SD
+PACG	Sitka, AK
+PHWA	South Shore, HI
+KOTX	Spokane, WA
+KSGF	Springfield, MO
+KLSX	St. Louis, MO
+KCCX	State College, PA
+KLWX	Sterling, VA
+KTLH	Tallahassee, FL
+KTBW	Tampa Bay, FL
+KTWX	Topeka, KS
+KEMX	Tucson, AZ
+KINX	Tulsa, OK
+KVNX	Vance AFB, OK
+KVBX	Vandenberg, CA
+KAKQ	Wakefield, VA
+KLGX	Washington coast
+KICT	Wichita, KS
+KLTX	Wilmington, NC
+KYUX	Yuma, AZ
+baw	Germany: Baden-Württemberg
+bay	Germany: Bavaria
+bbb	Germany: Berlin and Brandenburg
+hes	Germany: Hesse
+nib	Germany: Lower Saxony and Bremen
+mvp	Germany: Mecklenburg-Vorpommern
+nrw	Germany: North Rhine-Westphalia
+rps	Germany: Rhineland-Palatinate and Saarland
+sac	Germany: Saxony
+saa	Germany: Saxony-Anhalt
+shh	Germany: Schleswig-Holstein and Hamburg
+thu	Germany: Thuringia
+nl	The Netherlands
+EOF
+}
+
+pick() {
+	choice=$(areas | rofi -dmenu -i -p "Radar area" -display-columns 2 \
+		-display-column-separator "$tab" -theme ~/.config/rofi/menu.rasi)
+	[ -n "$choice" ] || return 1
+	mkdir -p "${conf%/*}"
+	printf '%s\n' "$choice" > "$conf"
+	rm -f "$picture"
+}
+
+show() {
+	[ -s "$conf" ] || pick || return
+	IFS=$tab read -r code name < "$conf"
+	case $code in
+		nl) url=https://cdn.knmi.nl/knmi/map/general/weather-map.gif ;;
+		[a-z]*) url=https://www.dwd.de/DWD/wetter/radar/radfilm_${code}_akt.gif ;;
+		*) url=https://radar.weather.gov/ridge/standard/${code}_loop.gif ;;
+	esac
+	if [ -z "$(find "$picture" -mmin -10 2>/dev/null)" ]; then
+		bar_tell "Rain radar" "Getting the radar for $name..."
+		mkdir -p "${picture%/*}"
+		if ! curl -sfL --max-time 30 "$url" -o "$picture.new" || ! head -c 4 "$picture.new" | grep -q GIF8; then
+			rm -f "$picture.new"
+			bar_tell "Rain radar" "Couldn't get the radar for $name."
+			return
+		fi
+		mv "$picture.new" "$picture"
+	fi
+	mpv --no-osc --loop=inf --no-terminal --title="Rain radar: $name" "$picture"
+}
+
+if [ "${1:-}" = --pick ]; then
+	pick
+	exit
+fi
+
+bar_shown || exit 0
+
+case $BLOCK_BUTTON in
+	1) show >/dev/null 2>&1 & ;;
+	2) { pick && show; } >/dev/null 2>&1 & ;;
+	3) bar_tell "Rain radar" "- Click to see the radar for your area
+- Middle click to pick another area" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+bar_button "$(printf '\363\260\220\267')"

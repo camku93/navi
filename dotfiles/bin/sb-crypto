@@ -1,0 +1,57 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. ~/.local/bin/bar-colors.sh
+
+bar_shown || exit 0
+
+cache="$HOME/.cache/navi/crypto"
+case $BAR_MONEY in eur) sign=€ ;; gbp) sign=£ ;; *) sign=\$ ;; esac
+
+case $BLOCK_BUTTON in
+	2) rm -f "$cache" ;;
+	3) bar_tell "Crypto prices" "- Click to see today's change
+- Middle click to check again
+- Pick the coins in Super+Shift+F4, Bar, Modules, Crypto prices" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+bar_fetch crypto 15 8 "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,monero&vs_currencies=$BAR_MONEY&include_24hr_change=true" '"bitcoin"'
+
+coin() {
+	grep -o "\"$1\":{[^}]*}" "$cache" 2>/dev/null | tr -d '{}"' | tr ',' '\n' | awk -F: -v sign="$sign" '
+		/_change:/ { change = $NF; next }
+		{ price = $NF }
+		END {
+			if (price == "") exit
+			if (price < 1000) text = sprintf("%.2f", price)
+			else for (n = sprintf("%d", price + 0.5); n != ""; n = substr(n, 1, length(n) - 3))
+				text = (length(n) > 3 ? "," substr(n, length(n) - 2) : n) text
+			printf "%s%s %s %.1f%%\n", sign, text, change < 0 ? "down" : "up", change < 0 ? -change : change
+		}'
+}
+
+label='' body=''
+for c in $BAR_COINS; do
+	price=$(coin "$c")
+	case $c in
+		bitcoin) name=Bitcoin short=BTC ;;
+		ethereum) name=Ethereum short=ETH ;;
+		*) name=Monero short=XMR ;;
+	esac
+	[ -n "$price" ] || continue
+	label="${label:+$label  }$short ${price%% *}"
+	body="${body:+$body
+}$name: ${price%% *}, ${price#* } today"
+done
+case $BAR_COINS in *' '*) ;; *) label=${label#* } ;; esac
+
+[ "${BLOCK_BUTTON:-}" = 1 ] && bar_tell "Crypto prices" "${body:-No prices yet. Check your connection.}"
+
+case $BAR_COINS in
+	bitcoin) icon='\363\260\240\223' ;;
+	ethereum) icon='\363\260\241\252' ;;
+	*) icon='\356\267\250' ;;
+esac
+# shellcheck disable=SC2059
+bar_button "$(printf "$icon")" "$(bar_number "$label")"

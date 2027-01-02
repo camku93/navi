@@ -1,0 +1,54 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. ~/.local/bin/bar-colors.sh
+
+bar_shown || exit 0
+
+moon=$(date +%s | awk '
+	function sine(d) { return sin(d * 3.14159265358979 / 180) }
+	function angle(s,    t, d, m, a, e) {
+		t = (s / 86400 + 2440587.5 - 2451545) / 36525
+		d = 297.85 + 445267.1114 * t
+		m = 357.529 + 35999.0503 * t
+		a = 134.963 + 477198.8676 * t
+		e = d + 6.289 * sine(a) - 2.1 * sine(m) + 1.274 * sine(2 * d - a) + 0.658 * sine(2 * d) + 0.214 * sine(2 * a) - 0.11 * sine(d)
+		e -= 360 * int(e / 360)
+		return e < 0 ? e + 360 : e
+	}
+	{
+		now = angle($1)
+		for (i = 1; i < 800; i++) {
+			next_one = angle($1 + i * 3600)
+			if (!full && last < 180 && next_one >= 180 && i > 1) full = $1 + i * 3600
+			if (!new && last > 300 && next_one < 60) new = $1 + i * 3600
+			last = next_one
+		}
+		print int(now / 360 * 28 + 0.5) % 28, int((1 - sine(now + 90)) * 50 + 0.5), full, new
+	}')
+read -r step lit full new <<EOF
+$moon
+EOF
+
+case $step in
+	0) name="New moon" ;;
+	[1-6]) name="Waxing crescent" ;;
+	7) name="First quarter" ;;
+	8 | 9 | 1[0-3]) name="Waxing gibbous" ;;
+	14) name="Full moon" ;;
+	1[5-9] | 20) name="Waning gibbous" ;;
+	21) name="Last quarter" ;;
+	*) name="Waning crescent" ;;
+esac
+
+case $BLOCK_BUTTON in
+	1) bar_tell "$name" "$lit% lit
+Full moon: $(date -d "@$full" '+%a, %b %-d')
+New moon: $(date -d "@$new" '+%a, %b %-d')" ;;
+	3) bar_tell "Moon phase" "- Shows how much of the moon is lit
+- Click to see the next full and new moon" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+# shellcheck disable=SC2059
+bar_button "$(printf "\\356\\216\\$(printf %o $((141 + step)))")" "$(bar_number "$lit%")"

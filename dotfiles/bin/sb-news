@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. ~/.local/bin/bar-colors.sh
+
+bar_shown || exit 0
+
+state="${XDG_RUNTIME_DIR:-/tmp}/navi-news"
+
+case $BLOCK_BUTTON in
+	1) {
+		pkill -xf 'newsboat -x reload' && sleep 0.5
+		"$TERMINAL" -e newsboat
+		pkill -RTMIN+6 dwmblocks
+	} >/dev/null 2>&1 & ;;
+	2)
+		rm -f "$state.checked"
+		bar_tell "News" "Checking your feeds..." ;;
+	3) bar_tell "News" "- Shows how many articles you haven't read
+- Click to open newsboat
+- Middle click to check your feeds" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+if ! pidof newsboat >/dev/null; then
+	if [ -z "$(find "$state.checked" -mmin -120 2>/dev/null)" ] && grep -qs up /sys/class/net/[ew]*/operstate; then
+		: > "$state.checked"
+		{ newsboat -x reload; pkill -RTMIN+6 dwmblocks; } >/dev/null 2>&1 &
+	else
+		unread=$(newsboat -x print-unread 2>/dev/null) && echo "${unread%% *}" > "$state"
+	fi
+fi
+
+unread=$(cat "$state" 2>/dev/null)
+[ "${unread:-0}" = 0 ] && unread=
+bar_button "$(printf '\363\260\216\225')" "$(bar_number "$unread")"

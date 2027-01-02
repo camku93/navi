@@ -106,12 +106,12 @@ typedef struct {
 typedef struct {
 	char text[4096];
 	Segment seg[64];
-	int n, w, style;
+	int n, w, style, cut, cutx;
 } Side;
 
 typedef struct {
 	int tags, tagw, lt, ltw;
-	int left, middle, midw, right, title, titlew, full;
+	int left, middle, midw, right, title, titlew, full, inside;
 } Spots;
 
 typedef union {
@@ -296,10 +296,16 @@ static int brightness(Clr *c);
 static Clr *readable(Clr *back);
 static double contrast(Clr *text, Clr *back);
 static void legible(Clr *text, Clr *back);
-static void drawside(int place, int x0);
+static void drawside(int place, int x0, int titlew);
+static int titleinside(int place);
+static void settitle(Spots *at, int place, int group, int tw);
+static int sidewidth(Spots *at, int place);
+static void addsegment(int place, Segment *g, Segment *divider, int *used);
+static int hasdot(Segment *g);
+static void dropdot(Segment *g);
 static void splitside(int place);
 static int placeof(int sig);
-static int sidesig(int place, int x);
+static int sidesig(int place, int x, int titlew);
 static void shapebar(Monitor *m, Spots *at);
 static void statustext(int x, int w, int bh, const char *text);
 static Client *nexttiled(Client *c);
@@ -409,6 +415,7 @@ static double easing[4] = { 0.35, 0, 0.25, 1 };
 static int alerts, lift;
 static const char *alertnames[] = { "off", "tag", "window", "both" };
 static const char *lights[] = { "instant", "slide", "fade", "stretch" };
+static int order[64], orders;
 static int barspace, layouticon = 1, tagplace = PlaceLeft;
 static int opentags = OpenWithIcons;
 static const char *opens[] = { "with-icons", "always", "never" };
@@ -675,15 +682,15 @@ buttonpress(XEvent *e)
                         click = ClkLtSymbol;
                 else if (at.titlew && ev->x >= at.title && ev->x < at.title + at.titlew)
                         click = ClkWinTitle;
-                else if (ev->x >= at.left && ev->x < at.left + sides[PlaceLeft].w) {
+                else if (ev->x >= at.left && ev->x < at.left + sidewidth(&at, PlaceLeft)) {
                         click = ClkStatusText;
-                        statussig = sidesig(PlaceLeft, ev->x - at.left);
-                } else if (at.midw && ev->x >= at.middle && ev->x < at.middle + at.midw) {
+                        statussig = sidesig(PlaceLeft, ev->x - at.left, at.inside == PlaceLeft ? at.titlew : 0);
+                } else if (at.midw && ev->x >= at.middle && ev->x < at.middle + sidewidth(&at, PlaceMiddle)) {
                         click = ClkStatusText;
-                        statussig = sidesig(PlaceMiddle, ev->x - at.middle);
+                        statussig = sidesig(PlaceMiddle, ev->x - at.middle, at.inside == PlaceMiddle ? at.titlew : 0);
                 } else if (ev->x > at.right) {
                         click = ClkStatusText;
-                        statussig = sidesig(PlaceRight, ev->x - at.right);
+                        statussig = sidesig(PlaceRight, ev->x - at.right, at.inside == PlaceRight ? at.titlew : 0);
                 } else
                         click = ClkWinTitle;
 
@@ -1154,7 +1161,7 @@ drawbar(Monitor *m)
 		resizebarwin(m);
 	drw_setscheme(drw, scheme[SchemeNorm]);
 	drw_rect(drw, 0, 0, at.full, bh, 1, 1);
-	drawside(PlaceRight, at.right);
+	drawside(PlaceRight, at.right, at.inside == PlaceRight ? at.titlew : 0);
 
 	for (c = m->clients; c; c = c->next) {
 		occ |= c->tags;
@@ -1248,9 +1255,9 @@ drawbar(Monitor *m)
 			drw_round(drw, at.tags + litx + lrpad / 2, (bh - tagdot()) / 2, litw - lrpad, tagdot(), 0, &scheme[SchemeLt][ColFg]);
 	}
 
-	drawside(PlaceLeft, at.left);
+	drawside(PlaceLeft, at.left, at.inside == PlaceLeft ? at.titlew : 0);
 	if (at.midw)
-		drawside(PlaceMiddle, at.middle);
+		drawside(PlaceMiddle, at.middle, at.inside == PlaceMiddle ? at.titlew : 0);
 	if (at.titlew) {
 		tx = lrpad / 2;
 		if (placeof(SigTitle) == PlaceRight)
@@ -2295,12 +2302,14 @@ placeof(int sig)
 }
 
 int
-sidesig(int place, int x)
+sidesig(int place, int x, int titlew)
 {
 	Side *side = &sides[place];
 	Segment *g;
 	int i, gap;
 
+	if (titlew && x >= side->cutx + titlew)
+		x -= titlew;
 	for (i = 0; i < side->n; i++) {
 		g = &side->seg[i];
 		gap = side->style == RightDefault || i + 1 == side->n ? 0 : (g[1].x - g->x - g->w) / 2;
@@ -2310,6 +2319,42 @@ sidesig(int place, int x)
 	return 0;
 }
 
+int
+titleinside(int place)
+{
+	Side *side = &sides[place];
+
+	return side->n && side->cut >= 0 && (place == PlaceLeft ? side->cut < side->n : side->cut > 0);
+}
+
+void
+settitle(Spots *at, int place, int group, int tw)
+{
+	if (place == PlaceOff || !at->titlew || !titleinside(place) || (place == PlaceMiddle && !at->midw))
+		return;
+	at->inside = place;
+	at->titlew = MIN(at->titlew, tw);
+	if (place == PlaceLeft) {
+		at->title = at->left + sides[place].cutx;
+	} else if (place == PlaceMiddle) {
+		at->middle -= at->titlew;
+		at->title = at->middle + sides[place].cutx;
+	} else {
+		at->right -= at->titlew;
+		if (group == PlaceRight) {
+			at->tags -= at->titlew;
+			at->lt -= at->titlew;
+		}
+		at->title = at->right + sides[place].cutx;
+	}
+}
+
+int
+sidewidth(Spots *at, int place)
+{
+	return (place == PlaceMiddle ? at->midw : sides[place].w) + (at->inside == place ? at->titlew : 0);
+}
+
 Spots
 barspots(Monitor *m)
 {
@@ -2317,7 +2362,7 @@ barspots(Monitor *m)
 	int lo, hi, mid, w, pad, core, block, place = m->sel ? placeof(SigTitle) : PlaceOff;
 	int group = tagplace == PlaceOff ? PlaceLeft : tagplace;
 	int full = m->ww - 2 * BARPAD, mw = sides[PlaceMiddle].w, tw = 0;
-	Spots at = { 0 };
+	Spots at = { .inside = PlaceOff };
 	Client *c;
 
 	for (c = m->clients; c; c = c->next)
@@ -2353,6 +2398,7 @@ barspots(Monitor *m)
 		at.right += pad;
 		at.lt = at.tags + at.tagw;
 		at.full = at.right + sides[PlaceRight].w;
+		settitle(&at, place, group, tw);
 		return at;
 	}
 	lo = group == PlaceLeft ? block : 0;
@@ -2390,6 +2436,7 @@ barspots(Monitor *m)
 			at.title = hi - at.titlew;
 		}
 	}
+	settitle(&at, place, group, tw);
 	return at;
 }
 
@@ -4117,7 +4164,7 @@ loadxrdb(void)
 	int fmt, j;
 	unsigned long n, after;
 	unsigned char *p = NULL;
-	char name[64], *rtype;
+	char name[64], *rtype, *word, *end;
 	unsigned int i;
 	XrmDatabase db;
 	XrmValue v;
@@ -4151,6 +4198,14 @@ loadxrdb(void)
 		hiddensigs = resourcenumber(db, "dwm.barhidden", 0, 0, INT_MAX);
 		leftsigs = resourcenumber(db, "dwm.barleft", 1, 0, INT_MAX);
 		middlesigs = resourcenumber(db, "dwm.barmiddle", 0, 0, INT_MAX);
+		orders = 0;
+		if (XrmGetResource(db, "dwm.barorder", "dwm.barorder", &rtype, &v) && v.addr)
+			for (word = v.addr; orders < (int)LENGTH(order); word = end) {
+				j = strtol(word, &end, 10);
+				if (end == word)
+					break;
+				order[orders++] = j;
+			}
 		barspace = resourcechoice(db, "dwm.barspace", spaces, LENGTH(spaces));
 		alerts = resourcechoice(db, "dwm.alert", alertnames, LENGTH(alertnames));
 		light = resourcechoice(db, "dwm.highlight", lights, LENGTH(lights));
@@ -4277,50 +4332,59 @@ idlepointer(int left)
 }
 
 void
-drawside(int place, int x0)
+drawside(int place, int x0, int titlew)
 {
 	static Clr flat[3];
 	Side *side = &sides[place];
 	Segment *g;
 	Clr muted, last;
-	int i, x, part, left = place == PlaceLeft, sp = TEXTW(" ") - lrpad;
+	int i, x, gap, part, start, left = place == PlaceLeft, sp = TEXTW(" ") - lrpad;
+	int cut = titleinside(place) ? side->cut : -1;
 
 	mixcolor(&muted, &scheme[SchemeNorm][ColBg], &scheme[SchemeLt][ColFg], 50);
 	last = scheme[SchemeNorm][ColBg];
 	for (i = 0; i < side->n; i++) {
 		g = &side->seg[i];
+		if (titlew && i == cut) {
+			x0 += titlew;
+			last = scheme[SchemeNorm][ColBg];
+		}
 		x = x0 + g->x;
+		start = !i || i == cut;
 		if (side->style == RightArrows) {
 			part = 100 * (left ? side->n - i : i + 1) / side->n;
 			mixcolor(&flat[ColBg], &scheme[SchemeNorm][ColBg], &scheme[SchemeSel][ColBg], part);
 			flat[ColFg] = scheme[SchemeNorm][ColFg];
 			legible(&flat[ColFg], &flat[ColBg]);
-			if (i) {
+			if (i && !(left && titlew && i == cut)) {
 				XSetForeground(dpy, drw->gc, left ? flat[ColBg].pixel : last.pixel);
 				XFillRectangle(dpy, drw->drawable, drw->gc, left ? x - bh / 2 : x, 0, bh / 2, bh);
 			}
-			if (left && i)
+			if (left && i && !(titlew && i == cut))
 				drw_arrow(drw, x - bh / 2, 0, bh / 2, bh, 1, &last);
 			else if (!left)
 				drw_arrow(drw, x, 0, bh / 2, bh, 0, &flat[ColBg]);
 			XSetForeground(dpy, drw->gc, flat[ColBg].pixel);
 			XFillRectangle(dpy, drw->drawable, drw->gc, left ? x : x + bh / 2, 0, g->w - bh / 2, bh);
 			last = flat[ColBg];
-			if (place != PlaceRight && i == side->n - 1)
+			if ((place != PlaceRight && i == side->n - 1) || (titlew && i + 1 == cut))
 				drw_arrow(drw, left ? x + g->w - bh / 2 : x + g->w, 0, bh / 2, bh, 1, &last);
+			else if (!left && i + 1 == cut)
+				XFillRectangle(dpy, drw->drawable, drw->gc, x + g->w, 0, bh / 2, bh);
 			statusflat = flat;
-			x += left ? sp / 2 + (i ? 0 : bh / 4) : bh / 2 + sp / 2;
+			x += left ? sp / 2 + (start ? bh / 4 : 0) : bh / 2 + sp / 2;
 		}
 		drw_setscheme(drw, scheme[LENGTH(colors)]);
 		statusdrawtext(x, bh, g->text);
 		statusflat = NULL;
-		if (i < side->n - 1 && (side->style == RightDots || side->style == RightLines)) {
+		if (i < side->n - 1 && !(titlew && i + 1 == cut) && (side->style == RightDots || side->style == RightLines)) {
 			static Clr pair[3];
 
 			pair[ColFg] = muted;
 			pair[ColBg] = scheme[SchemeNorm][ColBg];
 			drw_setscheme(drw, pair);
-			drw_text(drw, g[0].x + g[0].w + x0, 0, g[1].x - g[0].x - g[0].w, bh, 0, separators[side->style], 0);
+			gap = g[1].x - g[0].x - g[0].w;
+			drw_text(drw, g[0].x + g[0].w + x0, 0, gap, bh, (gap - (int)TEXTW(separators[side->style]) + lrpad) / 2, separators[side->style], 0);
 		}
 	}
 	drw_setscheme(drw, scheme[SchemeNorm]);
@@ -4337,11 +4401,11 @@ shapebar(Monitor *m, Spots *at)
 		if (at->tagw + at->ltw)
 			r[n++] = (XRectangle){ at->tags, 0, at->tagw + at->ltw, bh };
 		if (sides[PlaceLeft].w)
-			r[n++] = (XRectangle){ at->left, 0, sides[PlaceLeft].w, bh };
+			r[n++] = (XRectangle){ at->left, 0, sidewidth(at, PlaceLeft), bh };
 		if (at->titlew)
 			r[n++] = (XRectangle){ at->title, 0, at->titlew, bh };
 		if (at->midw)
-			r[n++] = (XRectangle){ at->middle, 0, at->midw, bh };
+			r[n++] = (XRectangle){ at->middle, 0, sidewidth(at, PlaceMiddle), bh };
 		if (at->full > right)
 			r[n++] = (XRectangle){ right, 0, at->full - right, bh };
 		if (!n)
@@ -4440,56 +4504,130 @@ legible(Clr *text, Clr *back)
 }
 
 void
+addsegment(int place, Segment *g, Segment *divider, int *used)
+{
+	Side *side = &sides[place];
+
+	if (g->sig == SigDivider) {
+		if (*used && side->style == RightDefault)
+			*divider = *g;
+		*used = 0;
+	} else if ((g->sig ? placeof(g->sig) : PlaceRight) == place && side->n < (int)LENGTH(side->seg) - 1) {
+		if (divider->w)
+			side->seg[side->n++] = *divider;
+		divider->w = 0;
+		side->seg[side->n++] = *g;
+		*used = 1;
+	}
+}
+
+int
+hasdot(Segment *g)
+{
+	int n = strlen(g->text) - strlen("^·^d^ ");
+
+	return n >= 0 && !strcmp(g->text + n, "^·^d^ ");
+}
+
+void
+dropdot(Segment *g)
+{
+	char *s;
+
+	if (!hasdot(g))
+		return;
+	g->text[strlen(g->text) - strlen("^·^d^ ")] = '\0';
+	if ((s = strrchr(g->text, '^')))
+		*s = '\0';
+	g->w = statustextw(g->text);
+}
+
+void
 splitside(int place)
 {
 	Side *side = &sides[place];
-	Segment g, divider = { 0 };
+	Segment all[LENGTH(side->seg)], divider = { 0 }, line = { 0 };
 	char *s = side->text, *end, next;
-	int i, edge, pad = 0, sp = TEXTW(" ") - lrpad, used = 0;
+	int i, k, n = 0, sig = 0, edge, cut, key = -1, rank[LENGTH(side->seg)], pad = 0, sp = TEXTW(" ") - lrpad, used = 0;
 
 	memcpy(side->text, stext, sizeof side->text);
-	side->n = side->w = 0;
+	side->n = side->w = side->cutx = 0;
+	side->cut = -1;
 	side->style = barright == RightDefault && place != PlaceRight ? RightDots : barright;
-	g.sig = 0;
 	do {
 		end = s + strcspn(s, CONTROLS);
 		next = *end;
 		*end = '\0';
-		g.text = s;
-		g.w = *s ? statustextw(s) : 0;
-		if (g.w && g.sig == SigDivider) {
-			if (used && side->style == RightDefault)
-				divider = g;
-			used = 0;
-		} else if (g.w && (g.sig ? placeof(g.sig) : PlaceRight) == place
-		&& side->n < (int)LENGTH(side->seg) - 1) {
-			if (divider.w)
-				side->seg[side->n++] = divider;
-			divider.w = 0;
-			side->seg[side->n++] = g;
-			used = 1;
+		if (*s && n < (int)LENGTH(all)) {
+			all[n] = (Segment){ .text = s, .sig = sig, .w = statustextw(s) };
+			n += all[n].w > 0;
 		}
-		g.sig = next;
+		sig = next;
 		s = end + 1;
 	} while (next);
+	for (i = 0; i < n; i++) {
+		if (!orders) {
+			addsegment(place, &all[i], &divider, &used);
+			continue;
+		}
+		for (k = 0; k < orders && order[k] != all[i].sig; k++);
+		if (all[i].sig == SigDivider)
+			line = all[i];
+		else if (all[i].sig && k < orders)
+			key = k;
+		rank[i] = key;
+	}
+	for (k = -1; k < orders && orders; k++) {
+		if (k >= 0 && order[k] == SigDivider && line.w) {
+			addsegment(place, &line, &divider, &used);
+		} else if (k >= 0 && order[k] == SigTitle && placeof(SigTitle) == place) {
+			if (divider.w)
+				side->seg[side->n++] = divider;
+			divider.w = used = 0;
+			side->cut = side->n;
+		}
+		for (i = 0; i < n; i++)
+			if (rank[i] == k && all[i].sig != SigDivider)
+				addsegment(place, &all[i], &divider, &used);
+	}
 	if (!side->n)
 		return;
+	cut = titleinside(place) ? side->cut : -1;
+	if (orders && side->style == RightDefault) {
+		for (i = 1; i < side->n; i++)
+			if (hasdot(&side->seg[i]) && (i == cut || !hasdot(&side->seg[i - 1])))
+				side->seg[i].x = sp;
+		dropdot(&side->seg[side->n - 1]);
+		if (cut > 0)
+			dropdot(&side->seg[cut - 1]);
+	}
 	if (place != PlaceRight && side->style != RightArrows)
 		pad = side->style == RightBoxes ? basefont->h / 3 : lrpad / 2;
 	edge = place == PlaceLeft ? 0 : place == PlaceRight ? side->n - 1 : -1;
-	side->w = pad;
+	side->w = cut ? pad : 0;
+	if (place == PlaceRight && side->style != RightDefault && side->style != RightArrows)
+		pad = side->style == RightBoxes ? basefont->h / 3 : lrpad / 2;
 	for (i = 0; i < side->n; i++) {
+		if (i == cut) {
+			side->cutx = side->w;
+			side->w += pad;
+		}
+		side->w += side->seg[i].x;
 		side->seg[i].x = side->w;
 		if (side->style == RightArrows)
-			side->seg[i].w += bh / 2 + sp + (i == edge ? bh / 4 : 0);
+			side->seg[i].w += bh / 2 + sp + (i == edge || (i == cut && place == PlaceLeft) ? bh / 4 : 0);
 		side->w += side->seg[i].w;
+		if (side->style == RightArrows && place != PlaceLeft && i + 1 == cut && (place == PlaceRight || cut < side->n))
+			side->w += bh / 2;
 		if (side->style == RightBoxes)
 			side->w += basefont->h / 3;
 		else if (side->style == RightDots || side->style == RightLines || side->style == RightSpaces)
-			side->w += i < side->n - 1 ? TEXTW(separators[side->style]) - lrpad : lrpad / 2;
+			side->w += i < side->n - 1 && i + 1 != cut ? TEXTW(separators[side->style]) - lrpad : lrpad / 2;
 	}
 	if (side->style == RightArrows && place == PlaceMiddle)
 		side->w += bh / 2;
+	if (cut == side->n)
+		side->cutx = side->w;
 	if (!strcmp(stext, "dwm-"VERSION))
 		side->w += 2;
 }

@@ -1,0 +1,32 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. ~/.local/bin/bar-colors.sh
+
+bar_shown || exit 0
+
+list=
+[ -S "${TS_SOCKET:-${TMPDIR:-/tmp}/socket-ts.$(id -u)}" ] && list=$(tsp -l 2>/dev/null | awk 'NR > 1 && ($2 == "running" || $2 == "queued")')
+running=$(printf '%s\n' "$list" | grep -c ' running ')
+waiting=$(printf '%s\n' "$list" | grep -c ' queued ')
+
+case $BLOCK_BUTTON in
+	1)
+		if ! command -v tsp >/dev/null; then
+			bar_tell "Background tasks" "This needs task-spooler. To install it, run:
+sudo pacman -S task-spooler"
+		elif [ -z "$list" ]; then
+			bar_tell "Background tasks" "Nothing is running. To add a task, type tsp in front of a command."
+		else
+			bar_tell "Background tasks" "$running running, $waiting waiting"
+		fi ;;
+	2) command -v tsp >/dev/null && setsid -f "$TERMINAL" -e sh -c 'tsp -l | less -S' ;;
+	3) bar_tell "Background tasks" "- Shows how many tasks are running in tsp
+- Click for a summary
+- Middle click for the whole list" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+count=$((running + waiting))
+[ $count = 0 ] && count=
+bar_button "$(printf '\363\260\232\251')" "$(bar_number "$count")"

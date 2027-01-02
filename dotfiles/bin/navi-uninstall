@@ -129,7 +129,7 @@ done
 
 step "Moving Navi's settings"
 for p in "$CONF" "$HOME/.local/share/navi" "$HOME/.local/state/navi" \
-	"$HOME/.cache/navi-update" "$HOME/.cache/navi-update-check" \
+	"$HOME/.cache/navi" "$HOME/.cache/navi-update" "$HOME/.cache/navi-update-check" \
 	"$HOME/.cache/dwm-tagicons" "$HOME/.cache/dwm-barpos"; do
 	stash "$p"
 done

@@ -1,0 +1,35 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+. ~/.local/bin/bar-colors.sh
+
+bar_shown || exit 0
+
+cache="$HOME/.cache/navi/location"
+state="${XDG_RUNTIME_DIR:-/tmp}/navi-location"
+
+case $BLOCK_BUTTON in
+	2) rm -f "$cache" ;;
+	3) bar_tell "Location" "- Shows the country websites think you're in
+- Click to see the city and your IP address
+- Middle click to check again" ;;
+	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+esac
+
+links=$(grep -s . /sys/class/net/*/operstate)
+[ "$links" = "$(cat "$state" 2>/dev/null)" ] || { echo "$links" > "$state"; rm -f "$cache"; }
+bar_fetch location 60 27 https://ifconfig.co/json '"country"'
+
+value() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$cache" 2>/dev/null | head -n 1; }
+
+country=$(value country)
+if [ "${BLOCK_BUTTON:-}" = 1 ]; then
+	city=$(value city)
+	if [ -n "$country" ]; then
+		bar_tell "${city:+$city, }$country" "$(value ip)"
+	else
+		bar_tell "Location" "Not found yet. Check your connection."
+	fi
+fi
+
+bar_button "$(printf '\363\260\215\216')" "$(bar_number "$country")"
