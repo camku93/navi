@@ -486,7 +486,7 @@ report() {
 }
 
 undo() {
-	local m kind a b dst d bd restored=0
+	local m kind a b dst d bd restored=0 keep=() gone=()
 	BACKUP=$(cat "$LAST" 2>/dev/null)
 	m="$BACKUP/manifest"
 	if [ -z "$BACKUP" ] || [ ! -f "$m" ]; then
@@ -520,12 +520,20 @@ undo() {
 			added) rm -f "$bd/${a#"$HOME/.local/src/$d/"}" ;;
 			esac
 		done < "$m"
+		if [ ! -e "$bd/Makefile" ]; then
+			gone+=("$d")
+			step_done ok
+			continue
+		fi
+		keep+=("$d")
 		build "$d" "$bd" || die "Nothing was changed."
 		step_done ok
 	done
 
 	sudo -n -v 2>/dev/null || sudo -v
 	step "Putting files back"
+	for d in "${gone[@]}"; do ( cd "$HOME/.local/src/$d" && sudo make uninstall ) >/dev/null 2>&1; done
+	PROGS=("${keep[@]}")
 	while IFS=$'\t' read -r kind a b; do
 		case $kind in
 		added) as_root_if_system "$a" rm -f "$a" ;;
@@ -535,6 +543,7 @@ undo() {
 		version) printf '%s\n' "$a" > "$CONF/version"; restored=1 ;;
 		esac
 	done < "$m"
+	for d in "${gone[@]}"; do rmdir "$HOME/.local/src/$d" 2>/dev/null; done
 
 	add_pending "${PROGS[@]}"
 	if install_all; then step_done ok; else step_done fail; fi

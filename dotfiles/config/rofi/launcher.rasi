@@ -16,7 +16,7 @@ window {
 	border: var(navi-border, 2px);
 	border-color: @navi-accent;
 	border-radius: var(navi-corners, 0px);
-	padding: 0.8em;
+	padding: 0.8em 0.3em 0.8em 0.8em;
 }
 
 mainbox {
@@ -28,6 +28,7 @@ mainbox {
 inputbar {
 	background-color: @navi-muted;
 	text-color: @navi-text;
+	margin: 0 0.5em 0 0;
 	padding: 0.55em;
 	border-radius: var(navi-corners-inner, 0px);
 	children: [entry];
@@ -42,8 +43,16 @@ entry {
 
 listview {
 	lines: 8;
+	scrollbar: true;
 	background-color: transparent;
 	spacing: 2px;
+}
+
+scrollbar {
+	background-color: transparent;
+	handle-color: @navi-selected;
+	handle-width: 0.2em;
+	padding: 0 0 0 calc(0.3em - 2px);
 }
 
 element {

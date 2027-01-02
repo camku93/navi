@@ -24,7 +24,7 @@ navi_dest() {
 	docs/*.1) printf '%s' "$HOME/.local/share/man/man1/${1#docs/}" ;;
 	docs/KEYBINDS.pdf) printf '%s' "$HOME/Documents/Navi-Keybinds.pdf" ;;
 	wallpapers/wallpaper.jpg) printf '%s' "$HOME/Pictures/Wallpapers/wallpaper.jpg" ;;
-	src/dwm/* | src/dwmblocks/* | src/st/* | src/slock/*) printf '%s' "$HOME/.local/src/${1#src/}" ;;
+	src/dwm/* | src/dwmblocks/* | src/st/* | src/slock/* | src/rofi/*) printf '%s' "$HOME/.local/src/${1#src/}" ;;
 	system/30-touchpad.conf) printf '%s' /etc/X11/xorg.conf.d/30-touchpad.conf ;;
 	system/navi-mimeapps.list) printf '%s' /etc/xdg/navi-mimeapps.list ;;
 	*) return 1 ;;

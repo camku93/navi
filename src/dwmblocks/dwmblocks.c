@@ -10,6 +10,7 @@
 #include <poll.h>
 #define LENGTH(X) (sizeof(X) / sizeof (X[0]))
 #define CMDLENGTH		100
+#define MENUPATH		"/usr/local/lib/navi"
 
 typedef struct {
 	char* icon;
@@ -28,6 +29,7 @@ int getstatus(char *str, char *last);
 void setroot();
 void statusloop();
 void termhandler(int signum);
+void menupath();
 
 
 #include "config.h"
@@ -287,6 +289,22 @@ void termhandler(int signum)
 	statusContinue = 0;
 }
 
+void menupath()
+{
+	const char *path = getenv("PATH");
+	char *p;
+	size_t len;
+
+	if (!path || !strncmp(path, MENUPATH ":", strlen(MENUPATH ":")))
+		return;
+	len = strlen(path) + sizeof(MENUPATH ":");
+	if (!(p = malloc(len)))
+		return;
+	snprintf(p, len, MENUPATH ":%s", path);
+	setenv("PATH", p, 1);
+	free(p);
+}
+
 int main(int argc, char** argv)
 {
 	for(int i = 0; i < argc; i++)
@@ -298,6 +316,7 @@ int main(int argc, char** argv)
 	}
 	signal(SIGTERM, termhandler);
 	signal(SIGINT, termhandler);
+	menupath();
 	statusloop();
 	close(signalFD);
 }

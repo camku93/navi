@@ -3,6 +3,7 @@
 
 # build tools
 base-devel
+meson
 git
 curl
 unzip

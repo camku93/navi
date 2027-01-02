@@ -381,7 +381,7 @@ menus() {
 		{
 			grep -v 'navi-corners\|navi-border\|navi-font' "$rofi"
 			printf 'configuration { font: "%s %s"; } // navi-font\n' "$(menu_font)" "$(sized 11 "$text_menus")"
-			[ "$corners" -gt 0 ] && printf '* { navi-corners: %spx; navi-corners-inner: %spx; navi-corners-rows: 0px %spx; }\n' "$corners" "$(cap 8)" "$(cap 8)"
+			[ "$corners" -gt 0 ] && printf '* { navi-corners: %spx; navi-corners-inner: %spx; navi-corners-rows: 0px %spx; } scrollbar { handle-rounded-corners: true; }\n' "$corners" "$(cap 8)" "$(cap 8)"
 			[ "$(line)" = default ] || printf '* { navi-border: %spx; }\n' "$(line)"
 		} > "$rofi.tmp"
 		mv "$rofi.tmp" "$rofi"
@@ -1042,7 +1042,7 @@ browse_folders() {
 		mapfile -t dirs < <(find -L "$dir" -mindepth 1 -maxdepth 1 -type d ! -name '.*' 2>/dev/null | sort -V)
 		i=$({
 			echo "Use this folder"
-			echo "Go up a folder"
+			echo ".."
 			for i in "${dirs[@]}"; do plain "${i##*/}"; done
 		} | menu_ask "$(short_path "$dir")" "$at") || return 1
 		[[ $i =~ ^[0-9]+$ ]] || continue
@@ -1063,21 +1063,21 @@ pick_folder() {
 		folders=("$wall_folder" "${folders[@]}")
 		counts=("$(picture_folders "$wall_folder" | head -n 1 | cut -f 2)" "${counts[@]}")
 	fi
-	for i in "${!folders[@]}"; do [ "${folders[i]}" = "$wall_folder" ] && at=$i; done
+	for i in "${!folders[@]}"; do [ "${folders[i]}" = "$wall_folder" ] && at=$((i + 1)); done
 	while :; do
 		i=$({
+			echo ".."
 			for i in "${!folders[@]}"; do
 				[ -n "${folders[i]}" ] && echo "$(row "$(short_path "${folders[i]}")" "$(dim "$(pictures "${counts[i]:-0}")")")$(marked "${folders[i]}" "$wall_folder")"
 			done
-			echo "Another folder"
 		} | columns | menu_ask "Folder" "$at") || return 1
 		[[ $i =~ ^[0-9]+$ ]] || continue
-		if [ -z "${folders[i]:-}" ]; then
-			at=$i
+		if [ "$i" = 0 ]; then
+			at=0
 			browse_folders && return
 			continue
 		fi
-		wall_folder=${folders[i]}
+		wall_folder=${folders[i - 1]}
 		return
 	done
 }

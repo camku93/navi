@@ -1,0 +1,121 @@
+--- a/config/config.c
++++ b/config/config.c
+@@ -151,7 +151,7 @@
+     .filter = NULL,
+     .dpi = -1,
+     .threads = 0,
+-    .scroll_method = 0,
++    .scroll_method = 2,
+     .window_format = "{w}    {c}   {t}",
+     .click_to_exit = TRUE,
+     .touch_scroll_step = 0,
+--- a/include/widgets/listview.h
++++ b/include/widgets/listview.h
+@@ -51,7 +51,9 @@
+   /** Flip through the pages. */
+   LISTVIEW_SCROLL_PER_PAGE,
+   /** keep selected item centered */
+-  LISTVIEW_SCROLL_CONTINIOUS
++  LISTVIEW_SCROLL_CONTINIOUS,
++  /** Move one row at a time at the edges */
++  LISTVIEW_SCROLL_EDGE
+ } ScrollType;
+ 
+ /**
+--- a/source/widgets/listview.c
++++ b/source/widgets/listview.c
+@@ -300,6 +300,24 @@
+   return offset;
+ }
+ 
++static unsigned int scroll_edge(listview *lv) {
++  unsigned int offset = lv->last_offset;
++  unsigned int last = lv->req_elements > lv->max_elements
++                          ? lv->req_elements - lv->max_elements
++                          : 0;
++
++  if (lv->selected < offset) {
++    offset = lv->selected;
++  } else if (lv->selected >= offset + lv->max_elements) {
++    offset = lv->selected - lv->max_elements + 1;
++  }
++  offset = MIN(offset, last);
++  if (offset != lv->last_offset) {
++    lv->rchanged = TRUE;
++  }
++  return offset;
++}
++
+ // For vertical packing flow
+ static unsigned int scroll_continious_elements(listview *lv) {
+   unsigned int vmid = (lv->max_rows - 1) / 2;
+@@ -454,6 +472,8 @@
+   listview *lv = (listview *)wid;
+   if (lv->scroll_type == LISTVIEW_SCROLL_PER_PAGE) {
+     offset = scroll_per_page(lv);
++  } else if (lv->scroll_type == LISTVIEW_SCROLL_EDGE) {
++    offset = lv->menu_columns == 1 ? scroll_edge(lv) : scroll_per_page(lv);
+   } else if (lv->pack_direction == ROFI_ORIENTATION_VERTICAL) {
+     offset = scroll_continious_elements(lv);
+   } else {
+@@ -463,9 +483,11 @@
+   scrollbar_set_max_value(lv->scrollbar, lv->req_elements);
+   scrollbar_set_handle_length(lv->scrollbar, lv->cur_columns * lv->max_rows);
+   if (lv->reverse) {
+-    scrollbar_set_handle(lv->scrollbar, lv->req_elements - lv->selected - 1);
++    scrollbar_set_handle(lv->scrollbar,
++                         lv->req_elements - MIN(lv->req_elements,
++                                                offset + lv->max_elements));
+   } else {
+-    scrollbar_set_handle(lv->scrollbar, lv->selected);
++    scrollbar_set_handle(lv->scrollbar, offset);
+   }
+   lv->last_offset = offset;
+   int spacing_vert = distance_get_pixel(lv->spacing, ROFI_ORIENTATION_VERTICAL);
+--- a/source/widgets/scrollbar.c
++++ b/source/widgets/scrollbar.c
+@@ -59,15 +59,9 @@
+     return sb->length - 1;
+   }
+ 
+-  short r =
+-      (sb->length * sb->widget.h) / ((double)(sb->length + sb->pos_length));
+-  short handle = sb->widget.h - r;
+-  double sec = ((r) / (double)(sb->length - 1));
+-  short half_handle = handle / 2;
+-  y -= half_handle;
+-  y = MIN(MAX(0, y), sb->widget.h - 2 * half_handle);
+-
+-  unsigned int sel = round((y) / sec);
++  int height = MAX(1, sb->widget.h);
++  y = MIN(MAX(0, y), height - 1);
++  unsigned int sel = (double)y * sb->length / height;
+   return MIN(sel, sb->length - 1);
+ }
+ 
+@@ -163,17 +157,14 @@
+ static void scrollbar_draw(widget *wid, cairo_t *draw) {
+   scrollbar *sb = (scrollbar *)wid;
+   double wh = widget_padding_get_remaining_height(wid);
+-  // Calculate position and size.
+-  double r = (sb->length * wh) / ((double)(sb->length + sb->pos_length));
+-  unsigned int handle = wid->h - r;
+-  double sec = ((r) / (double)(sb->length - 1));
+-  unsigned int height = handle;
+-  unsigned int y = sb->pos * sec;
+-  // Set max pos.
+-  y = MIN(y, wh - handle);
+-  // Never go out of bar.
+-  height = MAX(2, height);
+-  // Cap length;
++  if (sb->length <= sb->pos_length) {
++    return;
++  }
++  double height = wh * sb->pos_length / sb->length;
++  height = MIN(wh, MAX(height, 5 * widget_padding_get_remaining_width(wid)));
++  double y = (wh - height) * sb->pos / (sb->length - sb->pos_length);
++  height = (int)(height + 0.5);
++  y = MIN((int)(y + 0.5), wh - height);
+   rofi_theme_get_color(WIDGET(sb), "handle-color", draw);
+ 
+   if (rofi_theme_get_boolean(WIDGET(sb), "handle-rounded-corners", FALSE)) {

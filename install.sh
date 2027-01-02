@@ -185,7 +185,7 @@ draw_welcome() {
 	put 11 "$BRT" "This installs Navi for $ACC$USER$BRT on this computer."
 	put 13 "$DIM" "What happens"
 	for line in "Installs $(package_count) packages from your repos" "$AUR" \
-		"Builds dwm, st, dwmblocks and slock from source" \
+		"Builds dwm, st, dwmblocks, slock and rofi from source" \
 		"Copies Navi's configs; any files it replaces are backed up"; do
 		[ -n "$line" ] || continue
 		put $r "$ACC" "•$TXT $line"
@@ -615,12 +615,12 @@ setup_groups() {
 }
 
 install_sources() {
-	say "Building dwm, dwmblocks, st and slock"
+	say "Building dwm, dwmblocks, st, slock and rofi"
 	mkdir -p "$HOME/.local/src"
 	local d n=0
-	for d in dwm dwmblocks st slock; do
+	for d in dwm dwmblocks st slock rofi; do
 		say "Building $d"
-		progress $n 4
+		progress $n 5
 		n=$(( n + 1 ))
 		if [ -d "$HOME/.local/src/$d" ]; then
 			mkdir -p "$BACKUP/src"
@@ -874,7 +874,7 @@ finish() {
 			add_fin "    " "$DIM" "Install them another way if you want them."
 		fi
 		if [ "${#BUILD_FAILED[@]}" -eq 0 ]; then
-			add_fin "$ok" "" "dwm, st, dwmblocks and slock built"
+			add_fin "$ok" "" "dwm, st, dwmblocks, slock and rofi built"
 		else
 			add_fin "$bad" "" "Could not build: ${BUILD_FAILED[*]}"
 		fi
@@ -917,6 +917,6 @@ detect_init >> "$LOG"
 run_step 1 "Updating the system" update_system
 run_step 2 "Installing packages" install_packages
 run_step 3 "Installing programs from the AUR" install_aur
-run_step 4 "Building dwm, st, dwmblocks and slock" install_sources
+run_step 4 "Building dwm, st, dwmblocks, slock and rofi" install_sources
 run_step 5 "Setting up Navi" setup_navi
 finish

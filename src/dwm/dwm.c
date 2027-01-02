@@ -72,6 +72,7 @@
 #define TEXTW(X)                (drw_fontset_getwidth(drw, (X)) + lrpad)
 #define BARPAD                  (floatbar ? bargap : 0)
 #define OPAQUE                  0xffU
+#define MENUPATH                "/usr/local/lib/navi"
 
 /* enums */
 enum { CurNormal, CurResize, CurMove, CurLast }; /* cursor */
@@ -265,6 +266,7 @@ static void keypress(XEvent *e);
 static void keyrelease(XEvent *e);
 static void genericevent(XEvent *e);
 static void menukey(XIRawEvent *re);
+static void menupath(void);
 static int procs(const char *name, int sig, const char *env);
 static void killclient(const Arg *arg);
 static void manage(Window w, XWindowAttributes *wa);
@@ -4797,6 +4799,22 @@ zoom(const Arg *arg)
 	pop(c);
 }
 
+void
+menupath(void)
+{
+	const char *path = getenv("PATH");
+	char *p;
+	size_t len;
+
+	if (!path || !strncmp(path, MENUPATH ":", strlen(MENUPATH ":")))
+		return;
+	len = strlen(path) + sizeof(MENUPATH ":");
+	p = ecalloc(1, len);
+	snprintf(p, len, MENUPATH ":%s", path);
+	setenv("PATH", p, 1);
+	free(p);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -4809,6 +4827,7 @@ main(int argc, char *argv[])
 	if (!(dpy = XOpenDisplay(NULL)))
 		die("dwm: cannot open display");
 	checkotherwm();
+	menupath();
 	loadbarpos();
 	loadtagicons();
 	setup();

@@ -51,7 +51,7 @@ REPO=$(cat "$CONF/repo" 2>/dev/null)
 say "Uninstall Navi"
 note "Puts back the configs you had before Navi"
 note "Moves Navi's own files to $(printf '%s' "$OUT" | sed "s|^$HOME|~|")"
-note "Removes the Navi login session and Navi's dwm, st, dwmblocks and slock"
+note "Removes the Navi login session and Navi's dwm, st, dwmblocks, slock and rofi"
 note "Leaves installed packages, services, $(printf '%s' "$REPO" | sed "s|^$HOME|~|") and your backups alone"
 printf '\n%s::%s %sUninstall Navi? [y/N]%s ' "$C_ACC$C_B" "$C_OFF" "$C_B" "$C_OFF"
 read -r reply </dev/tty || reply=
@@ -105,8 +105,8 @@ stash "$HOME/.icons/Navi2"
 rmdir "$HOME/.icons" 2>/dev/null
 rmdir "$HOME/.config/picom" 2>/dev/null
 
-step "Removing dwm, st, dwmblocks and slock"
-for d in dwm dwmblocks st slock; do
+step "Removing dwm, st, dwmblocks, slock and Navi's rofi"
+for d in dwm dwmblocks st slock rofi; do
 	src="$HOME/.local/src/$d"
 	[ -d "$src" ] || continue
 	( cd "$src" && sudo make uninstall ) >/dev/null 2>&1
